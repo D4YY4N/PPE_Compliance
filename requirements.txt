@@ -1,8 +1,9 @@
-# Deliverable 1 — pinned dependencies (Python 3.14)
+# Core dependencies — KAGGLE-SAFE. Does NOT include torch/torchvision.
+# Kaggle ships its own GPU-enabled torch; installing torch here would override
+# it and break GPU support. On Kaggle run:  pip install -r requirements.txt
+# For a local (Windows) install that also pins torch, use requirements-local.txt
 ultralytics==8.4.227
-lap==0.5.14            # required by ByteTrack tracker
-torch==2.15.0
-torchvision==0.29.2
+lap==0.5.14            # required by the ByteTrack tracker
 opencv-python==5.1.0.95
 numpy==2.5.5
 PyYAML==6.0.4

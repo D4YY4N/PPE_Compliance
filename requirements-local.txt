@@ -1,0 +1,8 @@
+# Local (Windows) install: the core deps PLUS pinned CPU torch/torchvision.
+# Install with:  pip install -r requirements-local.txt
+#
+# Do NOT use this file on Kaggle — Kaggle provides its own GPU torch and must
+# not be overridden.
+-r requirements.txt
+torch==2.15.0
+torchvision==0.29.2

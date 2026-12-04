@@ -1,9 +1,9 @@
-# Virtual environment
+# ---- Virtual environments ----
 .venv/
 venv/
 env/
 
-# Python
+# ---- Python ----
 __pycache__/
 *.py[cod]
 *$py.class
@@ -14,29 +14,40 @@ dist/
 *.egg-info/
 .eggs/
 
-# Jupyter
+# ---- Jupyter ----
 .ipynb_checkpoints/
 
-# Environment / secrets
-.env
-.env.*
-!.env.example
-
-# Data (often large — track selectively)
-data/*
+# ---- Data (kept out of the repo; folder preserved via .gitkeep) ----
+data/
 !data/.gitkeep
+
+# ---- Results (kept out; folder preserved; videos never tracked) ----
 results/*
 !results/.gitkeep
+results/*.mp4
 
-# OS / editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-# Model weights / large artifacts
+# ---- Model weights / large binaries ----
 *.pt
 *.pth
 *.onnx
 *.weights
 *.h5
+
+# ---- Video files ----
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# ---- Secrets / tokens (never commit anything with credentials) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*token*
+*secret*
+*credential*
+*.pat
+kaggle.json
