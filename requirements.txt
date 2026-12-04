@@ -1,0 +1,9 @@
+# Deliverable 1 — pinned dependencies (Python 3.14)
+ultralytics==8.4.227
+torch==2.15.0
+torchvision==0.29.2
+opencv-python==5.1.0.95
+numpy==2.5.5
+PyYAML==6.0.4
+matplotlib==3.11.2
+pillow==13.0.0
