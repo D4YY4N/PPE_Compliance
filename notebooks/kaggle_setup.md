@@ -1,0 +1,133 @@
+# Kaggle setup — run the PPE pipeline on Kaggle (GPU)
+
+This file gives you the **exact notebook cells to copy**, in order, plus a
+checklist for creating the GitHub token and adding it to Kaggle Secrets.
+
+> Do this first (see the checklist at the bottom):
+> 1. Create a **read-only, this-repo-only** GitHub token.
+> 2. Add it to **Kaggle → Add-ons → Secrets** with the name **`GITHUB_TOKEN`**.
+> 3. Turn the notebook **Accelerator = GPU** on (Settings → Accelerator).
+> 4. Attach the **SH17 dataset** to the notebook (Add Input).
+
+The token is read from Secrets into memory only — it is **never printed and
+never written to disk** (not even into the repo's git config).
+
+---
+
+## Cell 1 — Clone (or update) the private repo using the token from Secrets
+
+```python
+import os, base64, shutil, subprocess
+from kaggle_secrets import UserSecretsClient
+
+REPO = "D4YY4N/PPE_Compliance"
+DEST = "/kaggle/working/PPE_Compliance"
+
+# Read the token into memory (never printed, never saved to disk).
+token = UserSecretsClient().get_secret("GITHUB_TOKEN")
+auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+header = f"http.extraheader=Authorization: Basic {auth}"
+url = f"https://github.com/{REPO}.git"
+
+# Fresh clone every run so the code is always up to date.
+if os.path.exists(DEST):
+    shutil.rmtree(DEST)
+
+# The -c header is passed only for THIS command; git does not persist it,
+# so the cloned repo's .git/config contains the plain URL with no token.
+subprocess.run(
+    ["git", "-c", header, "clone", "--depth", "1", url, DEST],
+    check=True,
+)
+
+# Wipe the secret material from memory.
+del token, auth, header
+
+os.chdir(DEST)
+print("Cloned into:", DEST)
+print("Contents:", os.listdir(DEST))
+```
+
+## Cell 2 — Install dependencies (Kaggle-safe, does NOT touch torch)
+
+```python
+# requirements.txt deliberately excludes torch/torchvision so Kaggle's own
+# GPU build is kept. -q keeps the log short.
+!pip install -q -r /kaggle/working/PPE_Compliance/requirements.txt
+print("Dependencies installed.")
+```
+
+## Cell 3 — Print Python, torch, and GPU
+
+```python
+import sys, torch
+print("Python :", sys.version.split()[0])
+print("torch  :", torch.__version__)
+print("CUDA   :", torch.cuda.is_available())
+print("GPU    :", torch.cuda.get_device_name(0) if torch.cuda.is_available()
+      else "no GPU — set Accelerator to GPU in notebook settings")
+```
+
+## Cell 4a — List `/kaggle/input/` so you can find the SH17 folder name
+
+```python
+import os
+for root, dirs, files in os.walk("/kaggle/input"):
+    depth = root.replace("/kaggle/input", "").count("/")
+    if depth <= 2:  # don't print thousands of image files
+        print(root)
+```
+
+## Cell 4b — Run the SH17 inspector
+
+```python
+# EDIT the path below to the SH17 folder shown by Cell 4a
+# (the folder that contains data.yaml, or the data.yaml file itself).
+SH17_PATH = "/kaggle/input/sh17-dataset"   # <-- change to the real folder name
+
+!cd /kaggle/working/PPE_Compliance && python src/inspect_sh17.py "{SH17_PATH}"
+```
+
+## Cell 5 — Zip `results/` for download
+
+```python
+import shutil
+src = "/kaggle/working/PPE_Compliance/results"
+out = "/kaggle/working/results"   # shutil adds the .zip
+shutil.make_archive(out, "zip", src)
+print("Created:", out + ".zip")
+# Download it from the Kaggle notebook's right-hand "Output" / "Data" panel.
+```
+
+---
+
+## Checklist — create the token and add it to Kaggle Secrets
+
+**A. Create a read-only, this-repo-only GitHub token**
+
+1. Go to **GitHub → Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → Generate new token**.
+2. **Token name:** e.g. `kaggle-ppe-readonly`. **Expiration:** pick a short one
+   (e.g. 30 days).
+3. **Resource owner:** your account (`D4YY4N`).
+4. **Repository access:** choose **Only select repositories** →
+   **`D4YY4N/PPE_Compliance`** only.
+5. **Permissions → Repository permissions → Contents:** set to **Read-only**.
+   Leave everything else at **No access**.
+6. Click **Generate token** and **copy it now** (you won't see it again).
+
+**B. Add it to Kaggle Secrets**
+
+7. Open your Kaggle notebook → **Add-ons** (top menu) → **Secrets**.
+8. Click **Add a new secret**. **Label:** `GITHUB_TOKEN`. **Value:** paste the
+   token. Save.
+9. Make sure the toggle for `GITHUB_TOKEN` is **attached/enabled** for this
+   notebook.
+
+**C. Notebook settings**
+
+10. Settings → **Accelerator = GPU**.
+11. **Add Input** → attach the **SH17** dataset so it appears under
+    `/kaggle/input/`.
+
+Now run Cells 1 → 5 in order.
