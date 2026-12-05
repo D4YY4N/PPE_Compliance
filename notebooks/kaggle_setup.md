@@ -21,31 +21,51 @@ import os, base64, shutil, subprocess
 from kaggle_secrets import UserSecretsClient
 
 REPO = "D4YY4N/PPE_Compliance"
-DEST = "/kaggle/working/PPE_Compliance"
+WORK = "/kaggle/working"
+DEST = f"{WORK}/PPE_Compliance"
+url  = f"https://github.com/{REPO}.git"
 
-# Read the token into memory (never printed, never saved to disk).
+# Stand in a directory we are NOT about to delete (avoids "Unable to read
+# current working directory" if a previous run left us inside DEST).
+os.makedirs(WORK, exist_ok=True)
+os.chdir(WORK)
+
+# Read the token into memory. It is passed to git via ENVIRONMENT config vars,
+# never as a command-line argument, so it can never show up in a traceback or
+# process list, and is never written to disk.
 token = UserSecretsClient().get_secret("GITHUB_TOKEN")
 auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-header = f"http.extraheader=Authorization: Basic {auth}"
-url = f"https://github.com/{REPO}.git"
 
-# Fresh clone every run so the code is always up to date.
 if os.path.exists(DEST):
     shutil.rmtree(DEST)
 
-# The -c header is passed only for THIS command; git does not persist it,
-# so the cloned repo's .git/config contains the plain URL with no token.
-subprocess.run(
-    ["git", "-c", header, "clone", "--depth", "1", url, DEST],
-    check=True,
-)
+env = os.environ.copy()
+env["GIT_TERMINAL_PROMPT"] = "0"
+env["GIT_CONFIG_COUNT"] = "1"
+env["GIT_CONFIG_KEY_0"] = "http.extraheader"
+env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {auth}"
 
-# Wipe the secret material from memory.
-del token, auth, header
+try:
+    subprocess.run(
+        ["git", "clone", "--depth", "1", url, DEST],
+        check=True, env=env, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    print("Clone OK")
+except subprocess.CalledProcessError as e:
+    # git's stderr does NOT contain the token (it is in env config, not argv).
+    print("Clone failed. git said:\n", e.stderr)
+    raise SystemExit("Check the token in Kaggle Secrets and repo access, then re-run.")
+finally:
+    token = None
+    auth = None
+    env["GIT_CONFIG_VALUE_0"] = ""
 
 os.chdir(DEST)
-print("Cloned into:", DEST)
+print("Now in:", os.getcwd())
 print("Contents:", os.listdir(DEST))
+print("Latest commit:")
+subprocess.run(["git", "-C", DEST, "log", "--oneline", "-1"])
 ```
 
 ## Cell 2 — Install dependencies (Kaggle-safe, does NOT touch torch)
