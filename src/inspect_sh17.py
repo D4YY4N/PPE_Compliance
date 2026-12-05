@@ -187,6 +187,68 @@ def read_label(label_path):
     return rows
 
 
+def _dedup(paths):
+    out = []
+    for p in paths:
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def detect_splits(dataset_root, yaml_dir, root, cfg):
+    """Find the dataset splits across the two SH17 layouts.
+
+    Returns (splits, description) where splits = {split_name: [image paths]}.
+    Tries, in order:
+      (0) train/val/test entries declared in data.yaml,
+      (A) images/<split> folders (train/val split into subfolders),
+      (B) <split>_files.txt lists (flat folders + train_files.txt/val_files.txt).
+    Returns ({}, None) if none of them matched.
+    """
+    def norm(k):
+        return "val" if k in ("val", "valid") else k
+
+    # (0) data.yaml-declared splits
+    splits = {}
+    for key in ("train", "val", "valid", "test"):
+        val = cfg.get(key)
+        if val:
+            imgs = list_images(resolve_split_dir(yaml_dir, root, val))
+            if imgs:
+                splits[norm(key)] = imgs
+    if splits:
+        return splits, "data.yaml train/val entries"
+
+    bases = _dedup([root, yaml_dir, dataset_root])
+
+    # (A) images/<split> folders
+    for base in bases:
+        found = {}
+        for key in ("train", "val", "valid", "test"):
+            imgs = list_images(os.path.join(base, "images", key))
+            if imgs:
+                found[norm(key)] = imgs
+        if found:
+            return found, "images/<split> folders under " + base
+
+    # (B) <split>_files.txt lists
+    for base in bases:
+        found = {}
+        for key, fname in (("train", "train_files.txt"),
+                           ("val", "val_files.txt"),
+                           ("val", "valid_files.txt"),
+                           ("test", "test_files.txt")):
+            fp = os.path.join(base, fname)
+            if os.path.isfile(fp):
+                imgs = list_images(fp)
+                if imgs:
+                    found[key] = imgs
+        if found:
+            return found, "*_files.txt lists under " + base
+
+    return {}, None
+
+
 # --------------------------------------------------------------------------- #
 # 4. Draw sample images
 # --------------------------------------------------------------------------- #
@@ -258,16 +320,63 @@ def main():
         print(f"    {cid:3d}: {names[cid]}")
     print()
 
-    # ---- gather splits ----
-    split_keys = [k for k in ("train", "val", "valid", "test") if k in cfg]
+    # Exact class-names string (for pasting to the advisor).
+    names_list = [names[i] for i in sorted(names)]
+    names_csv = ", ".join(names_list)
+    print("  Exact class-names string (comma-separated, id order 0..N-1):")
+    print(f"    {names_csv}")
+    print("  As a list:")
+    print(f"    {names_list}")
+    names_txt = os.path.join(RESULTS_DIR, "sh17_class_names.txt")
+    with open(names_txt, "w", encoding="utf-8") as fh:
+        fh.write("SH17 classes (id: name)\n")
+        for cid in sorted(names):
+            fh.write(f"{cid}: {names[cid]}\n")
+        fh.write("\nComma-separated (id order 0..N-1):\n")
+        fh.write(names_csv + "\n")
+        fh.write("\nAs a list:\n")
+        fh.write(str(names_list) + "\n")
+    print(f"  (saved to {names_txt})")
+    print()
+
+    # ---- detect layout + gather splits ----
+    dataset_root = args.dataset_path
+    if os.path.isfile(dataset_root):
+        dataset_root = os.path.dirname(dataset_root)
+    dataset_root = os.path.abspath(dataset_root)
+
+    splits, layout_desc = detect_splits(dataset_root, yaml_dir, root, cfg)
+    if not splits:
+        print("=" * 70)
+        print("ERROR: could not recognise the SH17 folder layout.")
+        print("=" * 70)
+        print("  I looked for, but did not find, any of:")
+        print("    (0) train/val entries in data.yaml pointing to real images")
+        print("    (A) images/train + images/val folders")
+        print("    (B) train_files.txt + val_files.txt lists")
+        print("\n  What is actually at the top level of the paths I checked:")
+        for base in _dedup([root, yaml_dir, dataset_root]):
+            if base and os.path.isdir(base):
+                try:
+                    entries = sorted(os.listdir(base))
+                except OSError:
+                    continue
+                print(f"    {base}:")
+                for e in entries[:40]:
+                    print(f"      - {e}")
+        print("\n  Point the script at the folder that holds data.yaml and the")
+        print("  images/labels (or the *_files.txt lists), then re-run.")
+        sys.exit(2)
+
+    print(f"  Detected layout: {layout_desc}")
+    print()
+
     per_split = {}
     class_counts = {cid: 0 for cid in names}
     per_split_class = {}
     all_images = []
 
-    for key in split_keys:
-        split_path = resolve_split_dir(yaml_dir, root, cfg.get(key))
-        images = list_images(split_path)
+    for key, images in splits.items():
         all_images.extend(images)
         inst = 0
         labels_present = 0
@@ -281,7 +390,6 @@ def main():
                 class_counts[cid] = class_counts.get(cid, 0) + 1
                 sc[cid] = sc.get(cid, 0) + 1
         per_split[key] = {
-            "resolved_path": split_path,
             "image_count": len(images),
             "images_with_labels": labels_present,
             "instance_count": inst,
