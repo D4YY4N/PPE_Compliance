@@ -151,3 +151,93 @@ print("Created:", out + ".zip")
     `/kaggle/input/`.
 
 Now run Cells 1 → 5 in order.
+
+---
+
+# Task 2 — Train & compare detectors
+
+Prerequisite: you have already built the 5-class dataset
+(`build_dataset.py --out /kaggle/working/ppe5`). All cells assume
+`DATA = /kaggle/working/ppe5/data.yaml` and save runs under
+`/kaggle/working/runs_ppe`.
+
+**Batch-size advice for a Kaggle T4 (16 GB), imgsz 640:**
+- `yolo11m` — start at **batch 16** (drop to 8 if you hit out-of-memory).
+- `rtdetr-l` — transformer, slower and heavier — start at **batch 4**
+  (try 8 only if 4 leaves lots of memory free).
+- Keep `device=0` (single GPU) for both so the FPS comparison is fair, even
+  though the T4 instance shows 2 GPUs.
+- If a session times out mid-train, re-run the SAME full cell with `--resume`
+  added — it continues from the last checkpoint under `--project`.
+
+## T2.1 — Smoke test each model (2 epochs, 5% of data)
+
+Run these first to confirm everything wires up (a few minutes each):
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
+  --model yolo11m --smoke --batch 16 --project /kaggle/working/runs_ppe
+```
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
+  --model rtdetr-l --smoke --batch 4 --project /kaggle/working/runs_ppe
+```
+
+## T2.2 — Full training (one model per cell)
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
+  --model yolo11m --epochs 50 --batch 16 --project /kaggle/working/runs_ppe
+```
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
+  --model rtdetr-l --epochs 50 --batch 4 --project /kaggle/working/runs_ppe
+```
+
+Best weights land at
+`/kaggle/working/runs_ppe/<model>/weights/best.pt`.
+
+## T2.3 — Evaluate on the test split (same conf/IoU for both)
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/evaluate.py \
+  --weights /kaggle/working/runs_ppe/yolo11m/weights/best.pt \
+  --name yolo11m --arch yolo11m
+```
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/evaluate.py \
+  --weights /kaggle/working/runs_ppe/rtdetr-l/weights/best.pt \
+  --name rtdetr-l --arch rtdetr-l
+```
+
+## T2.4 — Benchmark FPS (batch 1, same GPU)
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/benchmark_fps.py \
+  --weights /kaggle/working/runs_ppe/yolo11m/weights/best.pt \
+  --name yolo11m --arch yolo11m
+```
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/benchmark_fps.py \
+  --weights /kaggle/working/runs_ppe/rtdetr-l/weights/best.pt \
+  --name rtdetr-l --arch rtdetr-l
+```
+
+## T2.5 — Build the comparison table + trade-off chart
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/compare.py --models yolo11m rtdetr-l
+```
+
+Then re-zip `results/` to download the eval/benchmark JSONs, `comparison.csv`,
+`comparison.md`, and `tradeoff_map_vs_fps.png`:
+
+```python
+import shutil
+shutil.make_archive("/kaggle/working/results", "zip", "/kaggle/working/PPE_Compliance/results")
+print("Created /kaggle/working/results.zip")
+```
