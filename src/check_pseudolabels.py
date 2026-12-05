@@ -3,14 +3,23 @@ check_pseudolabels.py  —  verify the DERIVED no_helmet / no_vest boxes.
 
 build_dataset.py invents no_helmet (from bare heads) and no_vest (from the
 torsos of un-vested people). Those are pseudo-labels, so they must be eyeballed.
-This script samples images from the built 5-class dataset that contain a
-no_helmet box and images that contain a no_vest box, draws all 5-class boxes
-onto them (so you see the context), and writes a CSV where you mark each
-sampled image correct or wrong.
+
+Two modes (--focus):
+  derived    (default) sample images that contain a no_helmet box and images
+             that contain a no_vest box, so you can confirm the invented boxes
+             land on bare heads / un-vested torsos.
+  compliant  sample images whose ORIGINAL SH17 labels have at least one helmet
+             or safety-vest (i.e. someone IS wearing gear), and draw every
+             derived no_helmet / no_vest box on them. This exposes the opposite
+             failure: a no_ box wrongly stamped on a person who is compliant.
+             A no_ box is counted "wrong" when it sits on top of a real
+             helmet/vest box (overlap over its own area >= the threshold).
 
 Outputs:
-  results/pseudolabel_check/      annotated images
-  results/pseudolabel_check.csv   one row per image, a 'verdict' column to fill
+  results/pseudolabel_check/           annotated images (derived mode)
+  results/pseudolabel_check.csv        one row per image, a 'verdict' column to fill
+  results/pseudolabel_check_compliant/ annotated images (compliant mode)
+  results/pseudolabel_check_compliant.csv  verdict + wrong-box count per image
 
 Compatible with Python 3.11-3.13.
 """
@@ -32,6 +41,7 @@ import cv2
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
 CHECK_DIR = os.path.join(RESULTS_DIR, "pseudolabel_check")
+CHECK_DIR_COMPLIANT = os.path.join(RESULTS_DIR, "pseudolabel_check_compliant")
 
 SEED = 42
 random.seed(SEED)
@@ -44,8 +54,12 @@ COLORS = {                      # BGR
     3: (220, 160, 0),           # vest    blue-ish
     4: (0, 140, 255),           # no_vest orange
 }
-O_NOHELMET, O_NOVEST = 2, 4
+O_PERSON, O_HELMET, O_NOHELMET, O_VEST, O_NOVEST = 0, 1, 2, 3, 4
 IMG_EXTS = (".jpg", ".jpeg", ".png")
+
+# A derived no_ box is flagged "wrong" when this much of its own area overlaps a
+# real positive box of the matching type (no_helmet vs helmet, no_vest vs vest).
+WRONG_OVERLAP_THR = 0.30
 
 
 def read_label(path):
@@ -65,6 +79,38 @@ def label_for_image(img_path):
     if "/images/" in p:
         p = p.replace("/images/", "/labels/", 1)
     return os.path.splitext(p)[0] + ".txt"
+
+
+def _corners(box):
+    """(cx, cy, w, h) normalized -> (x1, y1, x2, y2)."""
+    _, cx, cy, w, h = box
+    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+
+def overlap_over_first(a, b):
+    """Fraction of box a's area that lies inside box b (0..1)."""
+    ax1, ay1, ax2, ay2 = _corners(a)
+    bx1, by1, bx2, by2 = _corners(b)
+    ix = max(0.0, min(ax2, bx2) - max(ax1, bx1))
+    iy = max(0.0, min(ay2, by2) - max(ay1, by1))
+    inter = ix * iy
+    area_a = max(1e-9, (ax2 - ax1) * (ay2 - ay1))
+    return inter / area_a
+
+
+def count_wrong_no_boxes(rows):
+    """How many derived no_ boxes sit on top of a real positive of their type."""
+    helmets = [r for r in rows if r[0] == O_HELMET]
+    vests = [r for r in rows if r[0] == O_VEST]
+    wrong = 0
+    for r in rows:
+        if r[0] == O_NOHELMET:
+            if any(overlap_over_first(r, h) >= WRONG_OVERLAP_THR for h in helmets):
+                wrong += 1
+        elif r[0] == O_NOVEST:
+            if any(overlap_over_first(r, v) >= WRONG_OVERLAP_THR for v in vests):
+                wrong += 1
+    return wrong
 
 
 def draw(img_path, rows, out_path):
@@ -94,34 +140,14 @@ def collect_images(out_dir):
     return sorted(imgs)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Check derived no_helmet/no_vest pseudo-labels.")
-    ap.add_argument("--out", default="/kaggle/working/ppe5",
-                    help="Built dataset folder (from build_dataset.py).")
-    ap.add_argument("--n", type=int, default=50,
-                    help="How many images to sample per derived class (default 50).")
-    args = ap.parse_args()
-
+def run_derived(images, cache, n):
+    """Default mode: sample images that HAVE a no_helmet / no_vest box."""
     os.makedirs(CHECK_DIR, exist_ok=True)
-    images = collect_images(os.path.abspath(args.out))
-    if not images:
-        print(f"No images found under {args.out}/images/. Run build_dataset.py first.")
-        sys.exit(2)
+    with_nohelmet = [img for img in images if O_NOHELMET in {r[0] for r in cache[img]}]
+    with_novest = [img for img in images if O_NOVEST in {r[0] for r in cache[img]}]
 
-    # bucket images by which derived class they contain
-    with_nohelmet, with_novest = [], []
-    cache = {}
-    for img in images:
-        rows = read_label(label_for_image(img))
-        cache[img] = rows
-        cids = {r[0] for r in rows}
-        if O_NOHELMET in cids:
-            with_nohelmet.append(img)
-        if O_NOVEST in cids:
-            with_novest.append(img)
-
-    pick_nh = random.sample(with_nohelmet, min(args.n, len(with_nohelmet)))
-    pick_nv = random.sample(with_novest, min(args.n, len(with_novest)))
+    pick_nh = random.sample(with_nohelmet, min(n, len(with_nohelmet)))
+    pick_nv = random.sample(with_novest, min(n, len(with_novest)))
 
     print(f"  images with no_helmet: {len(with_nohelmet)} (sampling {len(pick_nh)})")
     print(f"  images with no_vest  : {len(with_novest)} (sampling {len(pick_nv)})")
@@ -156,6 +182,78 @@ def main():
 
     print(f"  Wrote {len(rows_csv)} annotated images to: {CHECK_DIR}")
     print(f"  Fill in verdicts here: {csv_path}")
+
+
+def run_compliant(images, cache, n):
+    """Compliant mode: sample images that HAVE a real helmet/vest, and show
+    every derived no_ box drawn on them, to catch no_ boxes wrongly placed on
+    people who are actually wearing gear."""
+    os.makedirs(CHECK_DIR_COMPLIANT, exist_ok=True)
+    compliant = [img for img in images
+                 if {O_HELMET, O_VEST} & {r[0] for r in cache[img]}]
+
+    picks = random.sample(compliant, min(n, len(compliant)))
+    print(f"  images with a real helmet/vest: {len(compliant)} (sampling {len(picks)})")
+
+    rows_csv = []
+    total_wrong = 0
+    for img in picks:
+        base = os.path.splitext(os.path.basename(img))[0]
+        rows = cache[img]
+        out_name = f"compliant__{base}.jpg"
+        if not draw(img, rows, os.path.join(CHECK_DIR_COMPLIANT, out_name)):
+            continue
+        wrong = count_wrong_no_boxes(rows)
+        total_wrong += wrong
+        rows_csv.append({
+            "image": out_name,
+            "num_helmet": sum(1 for r in rows if r[0] == O_HELMET),
+            "num_vest": sum(1 for r in rows if r[0] == O_VEST),
+            "num_no_helmet": sum(1 for r in rows if r[0] == O_NOHELMET),
+            "num_no_vest": sum(1 for r in rows if r[0] == O_NOVEST),
+            "wrong_no_boxes_auto": wrong,   # no_ boxes sitting on a real helmet/vest
+            "verdict_correct_or_wrong": "",  # <-- you fill this in
+            "notes": "",
+        })
+
+    csv_path = os.path.join(RESULTS_DIR, "pseudolabel_check_compliant.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        wr = csv.DictWriter(fh, fieldnames=[
+            "image", "num_helmet", "num_vest", "num_no_helmet", "num_no_vest",
+            "wrong_no_boxes_auto", "verdict_correct_or_wrong", "notes"])
+        wr.writeheader()
+        wr.writerows(rows_csv)
+
+    flagged = sum(1 for r in rows_csv if r["wrong_no_boxes_auto"] > 0)
+    print(f"  Wrote {len(rows_csv)} annotated images to: {CHECK_DIR_COMPLIANT}")
+    print(f"  Auto-flagged {total_wrong} wrong no_ box(es) across "
+          f"{flagged} image(s) (overlap >= {WRONG_OVERLAP_THR:g} with a real helmet/vest).")
+    print(f"  Fill in verdicts here: {csv_path}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Check derived no_helmet/no_vest pseudo-labels.")
+    ap.add_argument("--out", default="/kaggle/working/ppe5",
+                    help="Built dataset folder (from build_dataset.py).")
+    ap.add_argument("--n", type=int, default=50,
+                    help="How many images to sample (default 50).")
+    ap.add_argument("--focus", choices=["derived", "compliant"], default="derived",
+                    help="'derived' = images with a no_ box (default); "
+                         "'compliant' = images with a real helmet/vest, to catch "
+                         "no_ boxes wrongly placed on people wearing gear.")
+    args = ap.parse_args()
+
+    images = collect_images(os.path.abspath(args.out))
+    if not images:
+        print(f"No images found under {args.out}/images/. Run build_dataset.py first.")
+        sys.exit(2)
+
+    cache = {img: read_label(label_for_image(img)) for img in images}
+
+    if args.focus == "compliant":
+        run_compliant(images, cache, args.n)
+    else:
+        run_derived(images, cache, args.n)
 
 
 if __name__ == "__main__":
