@@ -170,6 +170,25 @@ Prerequisite: you have already built the 5-class dataset
 - If a session times out mid-train, re-run the SAME full cell with `--resume`
   added — it continues from the last checkpoint under `--project`.
 
+## T2.0 — Check & fix class imbalance (run once, before training)
+
+Measure the balance, then build an oversampled TRAIN list (val/test untouched):
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/class_balance.py \
+  --data /kaggle/working/ppe5/data.yaml
+```
+
+```python
+!cd /kaggle/working/PPE_Compliance && python src/fix_imbalance.py \
+  --data /kaggle/working/ppe5/data.yaml --factor 4
+```
+
+This writes `/kaggle/working/ppe5/data_balanced.yaml`. To train on the
+rebalanced set, add `--data /kaggle/working/ppe5/data_balanced.yaml` to the
+train cells below. Evaluate/benchmark still use the original `data.yaml` so the
+test split is never oversampled.
+
 ## T2.1 — Smoke test each model (2 epochs, 5% of data)
 
 Run these first to confirm everything wires up (a few minutes each):

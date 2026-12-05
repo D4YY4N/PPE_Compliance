@@ -1,0 +1,149 @@
+"""
+fix_imbalance.py  —  Deliverable 1: rebalance the TRAIN split by oversampling.
+
+The rare positive classes (helmet, vest) are swamped by the derived no_ classes.
+This script oversamples ONLY the training images that contain at least one
+helmet or safety-vest box, repeating each such image `--factor` times (default
+4) in a new image list. It writes that list to train_balanced.txt and a
+data_balanced.yaml whose train: points at the list, while val: and test: are
+copied unchanged — the validation and test sets are NEVER altered, so the
+reported metrics stay honest. Before/after box counts are saved to
+results/imbalance_fix_counts.csv.
+
+No images are copied or duplicated on disk: the list simply references the same
+files more than once, which is how Ultralytics oversamples.
+
+Needs no GPU. Compatible with Python 3.11-3.13.
+"""
+
+import os
+import sys
+import csv
+import glob
+import argparse
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from inspect_sh17 import read_label, image_to_label  # noqa: E402
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
+IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+
+# Class ids in the built 5-class dataset.
+O_PERSON, O_HELMET, O_NOHELMET, O_VEST, O_NOVEST = 0, 1, 2, 3, 4
+POSITIVE_IDS = (O_HELMET, O_VEST)   # the rare classes we oversample for
+
+
+def load_names(cfg):
+    raw = cfg.get("names", {})
+    if isinstance(raw, list):
+        return {i: n for i, n in enumerate(raw)}
+    return {int(k): v for k, v in raw.items()}
+
+
+def list_train_images(cfg, root):
+    rel = cfg.get("train")
+    if not rel:
+        print("ERROR: data.yaml has no train: entry."); sys.exit(2)
+    d = rel if os.path.isabs(rel) else os.path.join(root, rel)
+    imgs = []
+    for ext in IMG_EXTS:
+        imgs.extend(glob.glob(os.path.join(d, "**", "*" + ext), recursive=True))
+    return sorted(imgs)
+
+
+def box_counts(image_list, names):
+    counts = {cid: 0 for cid in names}
+    for img in image_list:
+        for cid, *_ in read_label(image_to_label(img)):
+            counts[cid] = counts.get(cid, 0) + 1
+    return counts
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Oversample helmet/vest images in TRAIN only.")
+    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml",
+                    help="Path to the 5-class data.yaml.")
+    ap.add_argument("--factor", type=int, default=4,
+                    help="How many times to repeat each helmet/vest train image (default 4).")
+    args = ap.parse_args()
+
+    if args.factor < 1:
+        print("ERROR: --factor must be >= 1."); sys.exit(2)
+
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    data_path = os.path.abspath(args.data)
+    with open(data_path, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    names = load_names(cfg)
+    root = cfg.get("path", os.path.dirname(data_path))
+
+    train_imgs = list_train_images(cfg, root)
+    if not train_imgs:
+        print("ERROR: no train images found."); sys.exit(2)
+
+    # Split train into positive (has helmet or vest) and the rest.
+    positive, rest = [], []
+    for img in train_imgs:
+        cids = {r[0] for r in read_label(image_to_label(img))}
+        (positive if cids & set(POSITIVE_IDS) else rest).append(img)
+
+    # Build the balanced list: every image once, positives repeated --factor times.
+    balanced = list(rest) + positive * args.factor
+
+    before = box_counts(train_imgs, names)
+    after = box_counts(balanced, names)
+
+    # ---- write train_balanced.txt (absolute paths) next to data.yaml ----
+    out_dir = root if os.path.isdir(root) else os.path.dirname(data_path)
+    list_path = os.path.join(out_dir, "train_balanced.txt")
+    with open(list_path, "w", encoding="utf-8") as fh:
+        for img in balanced:
+            fh.write(os.path.abspath(img) + "\n")
+
+    # ---- write data_balanced.yaml (train -> the list; val/test unchanged) ----
+    bal_yaml = os.path.join(out_dir, "data_balanced.yaml")
+    with open(bal_yaml, "w", encoding="utf-8") as fh:
+        fh.write(f"path: {root}\n")
+        fh.write(f"train: {list_path}\n")
+        fh.write(f"val: {cfg.get('val', 'images/val')}\n")
+        fh.write(f"test: {cfg.get('test', 'images/test')}\n")
+        fh.write(f"nc: {len(names)}\n")
+        fh.write("names:\n")
+        for i in sorted(names):
+            fh.write(f"  {i}: {names[i]}\n")
+
+    # ---- before/after counts CSV ----
+    csv_path = os.path.join(RESULTS_DIR, "imbalance_fix_counts.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        wr = csv.writer(fh)
+        wr.writerow(["class_id", "class_name", "boxes_before", "boxes_after"])
+        for cid in sorted(names):
+            wr.writerow([cid, names[cid], before.get(cid, 0), after.get(cid, 0)])
+
+    print("=" * 70)
+    print("REBALANCE TRAIN (val/test untouched)")
+    print("=" * 70)
+    print(f"  train images     : {len(train_imgs)}")
+    print(f"  with helmet/vest : {len(positive)}  (repeated x{args.factor})")
+    print(f"  without          : {len(rest)}")
+    print(f"  balanced list    : {len(balanced)} entries")
+    print("\n  boxes per class (before -> after):")
+    for cid in sorted(names):
+        print(f"    {names[cid]:12s}: {before.get(cid,0):6d} -> {after.get(cid,0):6d}")
+    print("\nWrote:")
+    print(f"  {list_path}")
+    print(f"  {bal_yaml}")
+    print(f"  {csv_path}")
+    print("\nTrain with:  --data " + bal_yaml)
+
+
+if __name__ == "__main__":
+    main()

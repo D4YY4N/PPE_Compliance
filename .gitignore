@@ -26,6 +26,10 @@ data/*
 results/*
 !results/.gitkeep
 results/*.mp4
+# Explicitly ignored (already covered by results/* above; listed for clarity):
+results/pseudolabel_check*/
+results/*.zip
+results/sh17_samples/
 
 # ---- Model weights / large binaries ----
 *.pt
