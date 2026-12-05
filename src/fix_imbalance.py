@@ -86,6 +86,9 @@ def main():
     ap.add_argument("--out-dir", default="/kaggle/working",
                     help="Where to WRITE train_balanced.txt + data_balanced.yaml "
                          "(must be writeable; the input dataset may be read-only).")
+    ap.add_argument("--root", default=None,
+                    help="Dataset location (folder with images/ and labels/). When "
+                         "given, ANY path inside data.yaml is ignored and this is used.")
     args = ap.parse_args()
 
     if args.factor < 1:
@@ -96,11 +99,22 @@ def main():
     with open(data_path, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     names = load_names(cfg)
-    root = resolve_root(cfg, data_path)
-
-    train_imgs = list_train_images(cfg, root)
+    # --root wins over anything in data.yaml; otherwise resolve from the yaml.
+    if args.root:
+        root = os.path.abspath(args.root)
+        if not os.path.isdir(root):
+            print(f"ERROR: --root not found: {root}"); sys.exit(2)
+        train_dir = os.path.join(root, "images", "train")
+        train_imgs = []
+        for ext in IMG_EXTS:
+            train_imgs.extend(glob.glob(os.path.join(train_dir, "**", "*" + ext),
+                                        recursive=True))
+        train_imgs = sorted(train_imgs)
+    else:
+        root = resolve_root(cfg, data_path)
+        train_imgs = list_train_images(cfg, root)
     if not train_imgs:
-        print("ERROR: no train images found."); sys.exit(2)
+        print(f"ERROR: no train images found under {root}/images/train."); sys.exit(2)
 
     # Split train into positive (has helmet or vest) and the rest.
     positive, rest = [], []
@@ -119,9 +133,18 @@ def main():
     out_dir = os.path.abspath(args.out_dir)
     os.makedirs(out_dir, exist_ok=True)
     list_path = os.path.join(out_dir, "train_balanced.txt")
+    abs_paths = [os.path.abspath(img) for img in balanced]
     with open(list_path, "w", encoding="utf-8") as fh:
-        for img in balanced:
-            fh.write(os.path.abspath(img) + "\n")
+        for p in abs_paths:
+            fh.write(p + "\n")
+
+    # Show the first 3 listed paths and confirm they exist (they point at --root).
+    print("  first 3 image paths in the list:")
+    for p in abs_paths[:3]:
+        print(f"    [{'OK ' if os.path.isfile(p) else 'MISSING'}] {p}")
+    missing = sum(1 for p in abs_paths if not os.path.isfile(p))
+    if missing:
+        print(f"  WARNING: {missing} listed image path(s) do not exist!")
 
     # ---- write data_balanced.yaml (train -> the list; val/test unchanged) ----
     bal_yaml = os.path.join(out_dir, "data_balanced.yaml")

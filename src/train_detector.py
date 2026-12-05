@@ -15,7 +15,9 @@ Compatible with Python 3.11-3.13.
 
 import os
 import sys
+import glob
 import json
+import shutil
 import argparse
 
 try:
@@ -72,12 +74,172 @@ def resolve_data_yaml(data_arg, workdir):
     return fixed
 
 
+IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+
+
+def is_dir_writeable(d):
+    """True if we can create a file in directory d."""
+    try:
+        probe = os.path.join(d, ".ppe_write_probe")
+        with open(probe, "w"):
+            pass
+        os.remove(probe)
+        return True
+    except Exception:
+        return False
+
+
+def _image_to_label(img_path):
+    """images/ -> labels/, .<ext> -> .txt (same rule Ultralytics uses)."""
+    p = img_path.replace("\\", "/")
+    if "/images/" in p:
+        p = p.replace("/images/", "/labels/", 1)
+    return os.path.splitext(p)[0] + ".txt"
+
+
+def _link_or_copy(src, dst):
+    """Symlink src->dst (cheap); fall back to copying if symlinks are refused."""
+    if os.path.lexists(dst):
+        os.remove(dst)
+    try:
+        os.symlink(src, dst)
+    except (OSError, NotImplementedError):
+        shutil.copy2(src, dst)
+
+
+def build_writeable_view(train_lines, split_dirs, names, view_dir):
+    """Build a writeable mirror so Ultralytics can save its label cache.
+
+    The images live in a read-only input, so we create <view_dir>/images/<split>
+    as symlinks to the real images and <view_dir>/labels/<split> as REAL copies
+    of the tiny label files. Because Ultralytics derives each label path (and the
+    .cache next to it) from the image path by swapping images/ -> labels/, the
+    cache now lands in the writeable view instead of the read-only input.
+
+    train_lines keeps duplicates (that is how oversampling works); every other
+    split is taken from its images directory. Returns the view data.yaml path.
+    """
+    def _mirror(split, image_paths):
+        img_dir = os.path.join(view_dir, "images", split)
+        lbl_dir = os.path.join(view_dir, "labels", split)
+        os.makedirs(img_dir, exist_ok=True)
+        os.makedirs(lbl_dir, exist_ok=True)
+        seen = {}
+        for src in image_paths:
+            base = os.path.basename(src)
+            if base not in seen:
+                _link_or_copy(os.path.abspath(src), os.path.join(img_dir, base))
+                src_lbl = _image_to_label(src)
+                dst_lbl = os.path.join(lbl_dir, os.path.splitext(base)[0] + ".txt")
+                if os.path.isfile(src_lbl):
+                    shutil.copy2(src_lbl, dst_lbl)
+                else:
+                    open(dst_lbl, "w").close()
+                seen[base] = os.path.join("images", split, base)
+        return [seen[os.path.basename(s)] for s in image_paths]  # view-relative
+
+    os.makedirs(view_dir, exist_ok=True)
+
+    # train: preserve order AND duplicates so oversampling survives.
+    train_rel = _mirror("train", train_lines)
+    train_list = os.path.join(view_dir, "train_view.txt")
+    with open(train_list, "w", encoding="utf-8") as fh:
+        for rel in train_rel:
+            fh.write(os.path.join(view_dir, rel) + "\n")
+
+    yaml_entries = {"train": train_list}
+    for split in ("val", "test"):
+        d = split_dirs.get(split)
+        imgs = []
+        if d and os.path.isdir(d):
+            for ext in IMG_EXTS:
+                imgs.extend(glob.glob(os.path.join(d, "**", "*" + ext), recursive=True))
+        if imgs:
+            _mirror(split, sorted(imgs))
+            yaml_entries[split] = f"images/{split}"
+
+    view_yaml = os.path.join(view_dir, "data_view.yaml")
+    with open(view_yaml, "w", encoding="utf-8") as fh:
+        fh.write(f"path: {view_dir}\n")
+        for k in ("train", "val", "test"):
+            if k in yaml_entries:
+                fh.write(f"{k}: {yaml_entries[k]}\n")
+        fh.write(f"nc: {len(names)}\n")
+        fh.write("names:\n")
+        for i in sorted(names):
+            fh.write(f"  {i}: {names[i]}\n")
+    return view_yaml
+
+
+def prepare_training_data(data_arg, root, workdir):
+    """Decide the data.yaml to actually train on when --root is given.
+
+    Ignores whatever path: is inside the original data.yaml and uses --root.
+    If --root is writeable, just rewrite a corrected yaml (cache saves fine).
+    If --root is read-only (a Kaggle input), build a writeable view so the label
+    cache can be redirected there instead of crashing or being recomputed.
+    """
+    root = os.path.abspath(root)
+    with open(os.path.abspath(data_arg), "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    raw = cfg.get("names", {})
+    names = ({i: n for i, n in enumerate(raw)} if isinstance(raw, list)
+             else {int(k): v for k, v in raw.items()})
+
+    # Resolve the TRAIN entry against --root. An absolute .txt is the balanced
+    # oversampled list; otherwise use <root>/images/train.
+    train_entry = cfg.get("train", "images/train")
+    if isinstance(train_entry, str) and train_entry.lower().endswith(".txt") \
+            and os.path.isabs(train_entry) and os.path.isfile(train_entry):
+        with open(train_entry, "r", encoding="utf-8") as fh:
+            train_lines = [ln.strip() for ln in fh if ln.strip()]
+    else:
+        td = os.path.join(root, "images", "train")
+        train_lines = []
+        for ext in IMG_EXTS:
+            train_lines.extend(glob.glob(os.path.join(td, "**", "*" + ext),
+                                         recursive=True))
+        train_lines = sorted(train_lines)
+
+    split_dirs = {"val": os.path.join(root, "images", "val"),
+                  "test": os.path.join(root, "images", "test")}
+
+    labels_root = os.path.join(root, "labels")
+    writeable = is_dir_writeable(labels_root if os.path.isdir(labels_root) else root)
+
+    os.makedirs(workdir, exist_ok=True)
+    if writeable:
+        fixed = os.path.join(workdir, "data_root.yaml")
+        with open(fixed, "w", encoding="utf-8") as fh:
+            fh.write(f"path: {root}\n")
+            fh.write(f"train: {cfg.get('train', 'images/train')}\n")
+            fh.write(f"val: {cfg.get('val', 'images/val')}\n")
+            fh.write(f"test: {cfg.get('test', 'images/test')}\n")
+            fh.write(f"nc: {len(names)}\n")
+            fh.write("names:\n")
+            for i in sorted(names):
+                fh.write(f"  {i}: {names[i]}\n")
+        print(f"  --root is writeable; training on corrected yaml: {fixed}")
+        return fixed
+
+    view_dir = os.path.join(workdir, "ppe5_view")
+    print(f"  --root is READ-ONLY; building writeable label-cache view at {view_dir} ...")
+    view_yaml = build_writeable_view(train_lines, split_dirs, names, view_dir)
+    print(f"  cache will be written under {view_dir}/labels/  (not the read-only input)")
+    print(f"  training on view yaml: {view_yaml}")
+    return view_yaml
+
+
 def main():
     ap = argparse.ArgumentParser(description="Fine-tune one PPE detector.")
     ap.add_argument("--model", required=True, choices=list(MODEL_WEIGHTS),
                     help="Which detector to train.")
     ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml",
                     help="Path to the 5-class data.yaml.")
+    ap.add_argument("--root", default=None,
+                    help="Dataset location (folder with images/ and labels/). When "
+                         "given, ANY path inside data.yaml is ignored and this is "
+                         "used; a read-only --root triggers a writeable cache view.")
     ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--batch", type=int, default=16,
                     help="Batch size (set per model; see Kaggle notes).")
@@ -98,11 +260,16 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report_environment()
 
-    # If the dataset is a read-only Kaggle input, correct the yaml's path:.
-    data_yaml = resolve_data_yaml(args.data, args.project)
-    print("  NOTE: if the dataset folder is read-only, Ultralytics will print a "
-          "'not writeable, cache not saved' WARNING for the label cache. That is "
-          "expected and harmless — training continues normally.")
+    # Choose the data.yaml to train on. With --root we ignore the yaml's own
+    # path: and use --root, building a writeable label-cache view if it is
+    # read-only. Without --root we just correct a stale path: if needed.
+    if args.root:
+        data_yaml = prepare_training_data(args.data, args.root, args.project)
+    else:
+        data_yaml = resolve_data_yaml(args.data, args.project)
+    print("  NOTE: a read-only dataset folder can make Ultralytics print a "
+          "'not writeable, cache not saved' WARNING; with --root the cache is "
+          "redirected to a writeable view, so this is harmless either way.")
 
     epochs = args.epochs
     fraction = args.fraction

@@ -156,28 +156,23 @@ Now run Cells 1 → 5 in order.
 
 # Task 2 — Train & compare detectors
 
-Prerequisite: the 5-class dataset exists. Two ways to provide it:
-
-- **(A) Build it this session** with `build_dataset.py --out /kaggle/working/ppe5`
-  (slow; the working folder is wiped when the session ends).
-- **(B) Attach it as a read-only input** (recommended): after building it once,
-  save `/kaggle/working/ppe5` as a Kaggle Dataset, then **Add Input** to attach
-  it. It appears read-only under `/kaggle/input/...`. No rebuild each session.
-
-Run this cell once to point `DATA` at whichever you used:
+Prerequisite: the 5-class dataset is attached as a **read-only input** at
+`/kaggle/input/datasets/dayyanqazi/ppe5-dataset/ppe5` (it contains `images/`,
+`labels/` and `data.yaml`). Its `data.yaml` holds an old absolute `path:`, so we
+pass `--root` to override it. Run this cell once to set the paths:
 
 ```python
-import glob
-hits = sorted(glob.glob("/kaggle/input/**/data.yaml", recursive=True))
-DATA = hits[0] if hits else "/kaggle/working/ppe5/data.yaml"
-print("DATA =", DATA)
+ROOT = "/kaggle/input/datasets/dayyanqazi/ppe5-dataset/ppe5"
+DATA = ROOT + "/data.yaml"
+BAL  = "/kaggle/working/data_balanced.yaml"
+import os; print("ROOT exists:", os.path.isdir(ROOT))
 ```
 
-The scripts handle a read-only input automatically: they resolve the dataset
-root from where `data.yaml` sits (ignoring the stale `path:` baked in at build
-time), `fix_imbalance.py` writes its outputs to `/kaggle/working`, and
-`train_detector.py` corrects the yaml path before training. Runs save under
-`/kaggle/working/runs_ppe`.
+With `--root`, `fix_imbalance.py` and `train_detector.py` ignore the stale path
+inside `data.yaml` and use `ROOT`. Outputs are written to `/kaggle/working`, and
+because `ROOT` is read-only, `train_detector.py` builds a small writeable mirror
+there so Ultralytics' label cache is redirected (not written into the read-only
+input). Runs save under `/kaggle/working/runs_ppe`.
 
 **Batch-size advice for a Kaggle T4 (16 GB), imgsz 640:**
 - `yolo11m` — start at **batch 16** (drop to 8 if you hit out-of-memory).
@@ -191,8 +186,8 @@ time), `fix_imbalance.py` writes its outputs to `/kaggle/working`, and
 ## T2.0 — Check & fix class imbalance (run once, before training)
 
 Measure the balance, then build an oversampled TRAIN list (val/test untouched).
-`fix_imbalance.py` writes to `/kaggle/working` (so it works with a read-only
-input):
+`fix_imbalance.py` writes to `/kaggle/working` and its `train:` list points at
+the images in `ROOT`:
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/class_balance.py --data "{DATA}"
@@ -200,40 +195,43 @@ input):
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/fix_imbalance.py \
-  --data "{DATA}" --factor 4 --out-dir /kaggle/working
-BAL = "/kaggle/working/data_balanced.yaml"
+  --data "{DATA}" --root "{ROOT}" --factor 6 --out-dir /kaggle/working
 ```
 
-This writes `/kaggle/working/data_balanced.yaml` (its `train:` points at the
-images in the input dataset). Train on `BAL`; evaluate/benchmark still use the
-original `DATA` so the test split is never oversampled.
+This writes `/kaggle/working/data_balanced.yaml` (= `BAL`). Train on `BAL`;
+evaluate/benchmark still use the original `DATA` so the test split is never
+oversampled.
 
 ## T2.1 — Smoke test each model (2 epochs, 5% of data)
 
-Run these first to confirm everything wires up (a few minutes each). A
-`'not writeable, cache not saved'` WARNING is expected with a read-only input —
-it is harmless:
+Run these first to confirm everything wires up (a few minutes each). With
+`--root`, `train_detector.py` redirects the label cache to a writeable mirror,
+so there is no read-only crash:
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
-  --model yolo11m --smoke --batch 16 --data "{BAL}" --project /kaggle/working/runs_ppe
+  --model yolo11m --smoke --batch 16 --data "{BAL}" --root "{ROOT}" \
+  --project /kaggle/working/runs_ppe
 ```
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
-  --model rtdetr-l --smoke --batch 4 --data "{BAL}" --project /kaggle/working/runs_ppe
+  --model rtdetr-l --smoke --batch 4 --data "{BAL}" --root "{ROOT}" \
+  --project /kaggle/working/runs_ppe
 ```
 
 ## T2.2 — Full training (one model per cell)
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
-  --model yolo11m --epochs 50 --batch 16 --data "{BAL}" --project /kaggle/working/runs_ppe
+  --model yolo11m --epochs 50 --batch 16 --data "{BAL}" --root "{ROOT}" \
+  --project /kaggle/working/runs_ppe
 ```
 
 ```python
 !cd /kaggle/working/PPE_Compliance && python src/train_detector.py \
-  --model rtdetr-l --epochs 50 --batch 4 --data "{BAL}" --project /kaggle/working/runs_ppe
+  --model rtdetr-l --epochs 50 --batch 4 --data "{BAL}" --root "{ROOT}" \
+  --project /kaggle/working/runs_ppe
 ```
 
 Best weights land at
