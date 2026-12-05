@@ -30,7 +30,7 @@ except Exception:
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import read_label, image_to_label  # noqa: E402
+from inspect_sh17 import read_label, image_to_label, default_work_dir  # noqa: E402
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -79,13 +79,16 @@ def box_counts(image_list, names):
 
 def main():
     ap = argparse.ArgumentParser(description="Oversample helmet/vest images in TRAIN only.")
-    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml",
-                    help="Path to the 5-class data.yaml.")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --data and --out-dir defaults.")
+    ap.add_argument("--data", default=None,
+                    help="Path to the 5-class data.yaml (default: <work-dir>/ppe5/data.yaml).")
     ap.add_argument("--factor", type=int, default=4,
                     help="How many times to repeat each helmet/vest train image (default 4).")
-    ap.add_argument("--out-dir", default="/kaggle/working",
+    ap.add_argument("--out-dir", default=None,
                     help="Where to WRITE train_balanced.txt + data_balanced.yaml "
-                         "(must be writeable; the input dataset may be read-only).")
+                         "(default: <work-dir>; must be writeable, the input may be read-only).")
     ap.add_argument("--root", default=None,
                     help="Dataset location (folder with images/ and labels/). When "
                          "given, ANY path inside data.yaml is ignored and this is used.")
@@ -94,8 +97,9 @@ def main():
     if args.factor < 1:
         print("ERROR: --factor must be >= 1."); sys.exit(2)
 
+    work_dir = args.work_dir or default_work_dir()
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    data_path = os.path.abspath(args.data)
+    data_path = os.path.abspath(args.data or os.path.join(work_dir, "ppe5", "data.yaml"))
     with open(data_path, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     names = load_names(cfg)
@@ -130,7 +134,7 @@ def main():
 
     # ---- write train_balanced.txt (absolute paths) to a WRITEABLE folder ----
     # (the dataset root may be a read-only Kaggle input, so never write there.)
-    out_dir = os.path.abspath(args.out_dir)
+    out_dir = os.path.abspath(args.out_dir or work_dir)
     os.makedirs(out_dir, exist_ok=True)
     list_path = os.path.join(out_dir, "train_balanced.txt")
     abs_paths = [os.path.abspath(img) for img in balanced]

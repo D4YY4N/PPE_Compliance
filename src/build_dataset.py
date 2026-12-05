@@ -41,7 +41,8 @@ except Exception:
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import _resolve_listed_image, read_label, image_to_label  # noqa: E402
+from inspect_sh17 import (_resolve_listed_image, read_label, image_to_label,  # noqa: E402
+                          default_work_dir)
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -335,7 +336,10 @@ def process_local_split(local_dir, out_dir, basenames, limit=None):
 def main():
     ap = argparse.ArgumentParser(description="Build the 5-class PPE dataset from SH17.")
     ap.add_argument("sh17", help="SH17 dataset root (folder with images/labels + *_files.txt).")
-    ap.add_argument("--out", default="/kaggle/working/ppe5", help="Output dataset folder.")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --out if --out is not given.")
+    ap.add_argument("--out", default=None, help="Output dataset folder (default: <work-dir>/ppe5).")
     ap.add_argument("--local-frames", default=None,
                     help="Folder of your labelled local frames -> TEST split (optional).")
     ap.add_argument("--helmet-head-threshold", type=float, default=0.3)
@@ -350,7 +354,8 @@ def main():
     workers = args.workers if args.workers and args.workers > 0 else (os.cpu_count() or 1)
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    out_dir = os.path.abspath(args.out)
+    work_dir = os.path.abspath(args.work_dir or default_work_dir())
+    out_dir = os.path.abspath(args.out or os.path.join(work_dir, "ppe5"))
     os.makedirs(out_dir, exist_ok=True)
 
     params = dict(helmet_head_thr=args.helmet_head_threshold,

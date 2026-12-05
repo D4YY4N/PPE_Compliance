@@ -25,7 +25,7 @@ except Exception:
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import report_environment  # noqa: E402
+from inspect_sh17 import report_environment, default_work_dir  # noqa: E402
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -41,10 +41,10 @@ def load_model(weights, arch=None):
     return YOLO(weights)
 
 
-def resolve_data_yaml(data_arg):
-    """If the dataset is a read-only Kaggle input, the path: baked into data.yaml
-    no longer exists; point it at the folder the yaml sits in and write a
-    corrected copy to a writeable folder. Valid path: is used unchanged."""
+def resolve_data_yaml(data_arg, workdir):
+    """If the dataset is a read-only Kaggle/Colab input, the path: baked into
+    data.yaml no longer exists; point it at the folder the yaml sits in and write
+    a corrected copy into workdir. Valid path: is used unchanged."""
     data_path = os.path.abspath(data_arg)
     with open(data_path, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
@@ -52,7 +52,6 @@ def resolve_data_yaml(data_arg):
     if p and os.path.isdir(p):
         return data_path
     cfg["path"] = os.path.dirname(data_path)
-    workdir = "/kaggle/working" if os.path.isdir("/kaggle/working") else RESULTS_DIR
     os.makedirs(workdir, exist_ok=True)
     fixed = os.path.join(workdir, "data_resolved.yaml")
     with open(fixed, "w", encoding="utf-8") as fh:
@@ -87,7 +86,11 @@ def gather_images(data_yaml, source, need):
 def main():
     ap = argparse.ArgumentParser(description="Benchmark detector FPS.")
     ap.add_argument("--weights", required=True)
-    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --data default and temp files.")
+    ap.add_argument("--data", default=None,
+                    help="Path to data.yaml (default: <work-dir>/ppe5/data.yaml).")
     ap.add_argument("--name", default=None)
     ap.add_argument("--arch", default=None, choices=[None, "yolo11m", "rtdetr-l"])
     ap.add_argument("--source", default=None, help="Folder of images (else from data.yaml).")
@@ -101,7 +104,9 @@ def main():
     report_environment()
 
     name = args.name or os.path.splitext(os.path.basename(args.weights))[0]
-    data_yaml = resolve_data_yaml(args.data) if not args.source else args.data
+    work_dir = args.work_dir or default_work_dir()
+    data_arg = args.data or os.path.join(work_dir, "ppe5", "data.yaml")
+    data_yaml = resolve_data_yaml(data_arg, work_dir) if not args.source else args.source
     images = gather_images(data_yaml, args.source, args.num_images + args.warmup)
     if len(images) < args.warmup + 10:
         print(f"ERROR: found only {len(images)} images; need more to benchmark.")

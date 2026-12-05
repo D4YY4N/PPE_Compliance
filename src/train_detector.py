@@ -28,7 +28,7 @@ except Exception:
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import report_environment  # noqa: E402  (prints HW + versions)
+from inspect_sh17 import report_environment, default_work_dir  # noqa: E402
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -234,8 +234,12 @@ def main():
     ap = argparse.ArgumentParser(description="Fine-tune one PPE detector.")
     ap.add_argument("--model", required=True, choices=list(MODEL_WEIGHTS),
                     help="Which detector to train.")
-    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml",
-                    help="Path to the 5-class data.yaml.")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --data/--project defaults and "
+                         "for the writeable label-cache view (kept local, not on Drive).")
+    ap.add_argument("--data", default=None,
+                    help="Path to the 5-class data.yaml (default: <work-dir>/ppe5/data.yaml).")
     ap.add_argument("--root", default=None,
                     help="Dataset location (folder with images/ and labels/). When "
                          "given, ANY path inside data.yaml is ignored and this is "
@@ -246,8 +250,9 @@ def main():
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--fraction", type=float, default=1.0,
                     help="Fraction of the train set to use (1.0 = all).")
-    ap.add_argument("--project", default="/kaggle/working/runs_ppe",
-                    help="Folder for weights + logs.")
+    ap.add_argument("--project", default=None,
+                    help="Folder for weights + logs (default: <work-dir>/runs_ppe). "
+                         "Point this at Google Drive so runs survive a disconnect.")
     ap.add_argument("--name", default=None, help="Run name (default = model).")
     ap.add_argument("--device", default="0", help="GPU device (default 0).")
     ap.add_argument("--seed", type=int, default=42)
@@ -260,13 +265,19 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report_environment()
 
+    work_dir = os.path.abspath(args.work_dir or default_work_dir())
+    data_arg = args.data or os.path.join(work_dir, "ppe5", "data.yaml")
+    project = args.project or os.path.join(work_dir, "runs_ppe")
+
     # Choose the data.yaml to train on. With --root we ignore the yaml's own
     # path: and use --root, building a writeable label-cache view if it is
-    # read-only. Without --root we just correct a stale path: if needed.
+    # read-only. Without --root we just correct a stale path: if needed. The
+    # view/temp yamls go in the LOCAL work_dir (fast; symlinks work there),
+    # never in --project, which may be a slow Drive mount with no symlinks.
     if args.root:
-        data_yaml = prepare_training_data(args.data, args.root, args.project)
+        data_yaml = prepare_training_data(data_arg, args.root, work_dir)
     else:
-        data_yaml = resolve_data_yaml(args.data, args.project)
+        data_yaml = resolve_data_yaml(data_arg, work_dir)
     print("  NOTE: a read-only dataset folder can make Ultralytics print a "
           "'not writeable, cache not saved' WARNING; with --root the cache is "
           "redirected to a writeable view, so this is harmless either way.")
@@ -285,7 +296,7 @@ def main():
         imgsz=args.imgsz,
         batch=args.batch,
         fraction=fraction,
-        project=args.project,
+        project=project,
         name=name,
         device=args.device,
         seed=args.seed,
@@ -313,7 +324,7 @@ def main():
     model = load_model(args.model)
     results = model.train(**train_kwargs)
 
-    save_dir = getattr(results, "save_dir", os.path.join(args.project, name))
+    save_dir = getattr(results, "save_dir", os.path.join(project, name))
     print("\nDone.")
     print(f"  Weights + logs: {save_dir}")
     print(f"  Best weights:   {os.path.join(str(save_dir), 'weights', 'best.pt')}")

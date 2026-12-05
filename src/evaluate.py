@@ -25,7 +25,8 @@ except Exception:
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import report_environment, read_label, image_to_label  # noqa: E402
+from inspect_sh17 import (report_environment, read_label, image_to_label,  # noqa: E402
+                          default_work_dir)
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -41,11 +42,11 @@ def load_model(weights, arch=None):
     return YOLO(weights)
 
 
-def resolve_data_yaml(data_arg):
-    """If the dataset is a read-only Kaggle input, the path: baked into data.yaml
-    at build time no longer exists; point it at the folder the yaml sits in and
-    write a corrected copy to a writeable folder. If path: is already valid, use
-    it unchanged."""
+def resolve_data_yaml(data_arg, workdir):
+    """If the dataset is a read-only Kaggle/Colab input, the path: baked into
+    data.yaml at build time no longer exists; point it at the folder the yaml
+    sits in and write a corrected copy into workdir. If path: is already valid,
+    use it unchanged."""
     data_path = os.path.abspath(data_arg)
     with open(data_path, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
@@ -53,7 +54,6 @@ def resolve_data_yaml(data_arg):
     if p and os.path.isdir(p):
         return data_path
     cfg["path"] = os.path.dirname(data_path)
-    workdir = "/kaggle/working" if os.path.isdir("/kaggle/working") else RESULTS_DIR
     os.makedirs(workdir, exist_ok=True)
     fixed = os.path.join(workdir, "data_resolved.yaml")
     with open(fixed, "w", encoding="utf-8") as fh:
@@ -84,7 +84,11 @@ def count_gt_per_class(data_yaml, split, names):
 def main():
     ap = argparse.ArgumentParser(description="Evaluate a trained PPE detector on the test split.")
     ap.add_argument("--weights", required=True, help="Path to trained best.pt.")
-    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --data default and temp files.")
+    ap.add_argument("--data", default=None,
+                    help="Path to data.yaml (default: <work-dir>/ppe5/data.yaml).")
     ap.add_argument("--name", default=None, help="Label for output file (default from weights).")
     ap.add_argument("--arch", default=None, choices=[None, "yolo11m", "rtdetr-l"],
                     help="Force model family (else inferred from weights name).")
@@ -98,7 +102,9 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report_environment()
 
-    data_yaml = resolve_data_yaml(args.data)
+    work_dir = args.work_dir or default_work_dir()
+    data_arg = args.data or os.path.join(work_dir, "ppe5", "data.yaml")
+    data_yaml = resolve_data_yaml(data_arg, work_dir)
     with open(data_yaml, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     raw_names = cfg.get("names", {})

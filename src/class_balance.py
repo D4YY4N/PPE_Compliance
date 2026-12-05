@@ -30,7 +30,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inspect_sh17 import read_label, image_to_label  # noqa: E402
+from inspect_sh17 import read_label, image_to_label, default_work_dir  # noqa: E402
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
@@ -83,15 +83,19 @@ def count_split(img_dir, names):
 
 def main():
     ap = argparse.ArgumentParser(description="Report class balance of the 5-class dataset.")
-    ap.add_argument("--data", default="/kaggle/working/ppe5/data.yaml",
-                    help="Path to the 5-class data.yaml.")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --data if --data is not given.")
+    ap.add_argument("--data", default=None,
+                    help="Path to the 5-class data.yaml (default: <work-dir>/ppe5/data.yaml).")
     args = ap.parse_args()
 
+    data = args.data or os.path.join(args.work_dir or default_work_dir(), "ppe5", "data.yaml")
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    with open(args.data, "r", encoding="utf-8") as fh:
+    with open(data, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     names = load_names(cfg)
-    root = resolve_root(cfg, args.data)
+    root = resolve_root(cfg, data)
 
     per_split = {}
     for split in SPLITS:

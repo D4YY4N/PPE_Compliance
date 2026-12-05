@@ -242,6 +242,16 @@ def list_images(split_path):
     return sorted(imgs)
 
 
+def default_work_dir():
+    """Default writeable work folder: Kaggle's /kaggle/working if present, else
+    Colab's /content, else the current directory (local runs). Scripts use this
+    when --work-dir is not given, so the same code runs on Kaggle and Colab."""
+    for d in ("/kaggle/working", "/content"):
+        if os.path.isdir(d):
+            return d
+    return os.getcwd()
+
+
 def image_to_label(img_path):
     """Map an image path to its YOLO label .txt path (images/ -> labels/)."""
     p = img_path.replace("\\", "/")

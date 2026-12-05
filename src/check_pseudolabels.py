@@ -38,6 +38,9 @@ except Exception:
 
 import cv2
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from inspect_sh17 import default_work_dir  # noqa: E402
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
 CHECK_DIR = os.path.join(RESULTS_DIR, "pseudolabel_check")
@@ -233,8 +236,11 @@ def run_compliant(images, cache, n):
 
 def main():
     ap = argparse.ArgumentParser(description="Check derived no_helmet/no_vest pseudo-labels.")
-    ap.add_argument("--out", default="/kaggle/working/ppe5",
-                    help="Built dataset folder (from build_dataset.py).")
+    ap.add_argument("--work-dir", default=None,
+                    help="Writeable base folder (default: /kaggle/working on Kaggle, "
+                         "/content on Colab). Used for --out if --out is not given.")
+    ap.add_argument("--out", default=None,
+                    help="Built dataset folder (default: <work-dir>/ppe5).")
     ap.add_argument("--n", type=int, default=50,
                     help="How many images to sample (default 50).")
     ap.add_argument("--focus", choices=["derived", "compliant"], default="derived",
@@ -243,9 +249,10 @@ def main():
                          "no_ boxes wrongly placed on people wearing gear.")
     args = ap.parse_args()
 
-    images = collect_images(os.path.abspath(args.out))
+    out = args.out or os.path.join(args.work_dir or default_work_dir(), "ppe5")
+    images = collect_images(os.path.abspath(out))
     if not images:
-        print(f"No images found under {args.out}/images/. Run build_dataset.py first.")
+        print(f"No images found under {out}/images/. Run build_dataset.py first.")
         sys.exit(2)
 
     cache = {img: read_label(label_for_image(img)) for img in images}
