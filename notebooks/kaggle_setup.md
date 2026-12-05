@@ -1,65 +1,35 @@
 # Kaggle setup — run the PPE pipeline on Kaggle (GPU)
 
-This file gives you the **exact notebook cells to copy**, in order, plus a
-checklist for creating the GitHub token and adding it to Kaggle Secrets.
+This file gives you the **exact notebook cells to copy**, in order.
 
-> Do this first (see the checklist at the bottom):
-> 1. Create a **read-only, this-repo-only** GitHub token.
-> 2. Add it to **Kaggle → Add-ons → Secrets** with the name **`GITHUB_TOKEN`**.
-> 3. Turn the notebook **Accelerator = GPU** on (Settings → Accelerator).
-> 4. Attach the **SH17 dataset** to the notebook (Add Input).
+> Do this first:
+> 1. Turn the notebook **Accelerator = GPU** on (Settings → Accelerator).
+> 2. Attach the **SH17 dataset** to the notebook (Add Input).
 
-The token is read from Secrets into memory only — it is **never printed and
-never written to disk** (not even into the repo's git config).
+The repo is public, so cloning needs no GitHub token.
 
 ---
 
-## Cell 1 — Clone (or update) the private repo using the token from Secrets
+## Cell 1 — Clone (or update) the public repo
 
 ```python
-import os, base64, shutil, subprocess
-from kaggle_secrets import UserSecretsClient
+import os, shutil, subprocess
 
 REPO = "D4YY4N/PPE_Compliance"
 WORK = "/kaggle/working"
 DEST = f"{WORK}/PPE_Compliance"
-url  = f"https://github.com/{REPO}.git"
 
 # Stand in a directory we are NOT about to delete (avoids "Unable to read
 # current working directory" if a previous run left us inside DEST).
 os.makedirs(WORK, exist_ok=True)
 os.chdir(WORK)
 
-# Read the token into memory. It is passed to git via ENVIRONMENT config vars,
-# never as a command-line argument, so it can never show up in a traceback or
-# process list, and is never written to disk.
-token = UserSecretsClient().get_secret("GITHUB_TOKEN")
-auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-
 if os.path.exists(DEST):
     shutil.rmtree(DEST)
 
-env = os.environ.copy()
-env["GIT_TERMINAL_PROMPT"] = "0"
-env["GIT_CONFIG_COUNT"] = "1"
-env["GIT_CONFIG_KEY_0"] = "http.extraheader"
-env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {auth}"
-
-try:
-    subprocess.run(
-        ["git", "clone", "--depth", "1", url, DEST],
-        check=True, env=env, text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    print("Clone OK")
-except subprocess.CalledProcessError as e:
-    # git's stderr does NOT contain the token (it is in env config, not argv).
-    print("Clone failed. git said:\n", e.stderr)
-    raise SystemExit("Check the token in Kaggle Secrets and repo access, then re-run.")
-finally:
-    token = None
-    auth = None
-    env["GIT_CONFIG_VALUE_0"] = ""
+# Repo is public, so no token is needed.
+subprocess.run(["git", "clone", "--depth", "1",
+                f"https://github.com/{REPO}.git", DEST])
 
 os.chdir(DEST)
 print("Now in:", os.getcwd())
@@ -121,36 +91,14 @@ print("Created:", out + ".zip")
 
 ---
 
-## Checklist — create the token and add it to Kaggle Secrets
+## Checklist — notebook settings
 
-**A. Create a read-only, this-repo-only GitHub token**
+1. Settings → **Accelerator = GPU**.
+2. **Add Input** → attach the **SH17** dataset so it appears under
+   `/kaggle/input/`.
 
-1. Go to **GitHub → Settings → Developer settings → Personal access tokens →
-   Fine-grained tokens → Generate new token**.
-2. **Token name:** e.g. `kaggle-ppe-readonly`. **Expiration:** pick a short one
-   (e.g. 30 days).
-3. **Resource owner:** your account (`D4YY4N`).
-4. **Repository access:** choose **Only select repositories** →
-   **`D4YY4N/PPE_Compliance`** only.
-5. **Permissions → Repository permissions → Contents:** set to **Read-only**.
-   Leave everything else at **No access**.
-6. Click **Generate token** and **copy it now** (you won't see it again).
-
-**B. Add it to Kaggle Secrets**
-
-7. Open your Kaggle notebook → **Add-ons** (top menu) → **Secrets**.
-8. Click **Add a new secret**. **Label:** `GITHUB_TOKEN`. **Value:** paste the
-   token. Save.
-9. Make sure the toggle for `GITHUB_TOKEN` is **attached/enabled** for this
-   notebook.
-
-**C. Notebook settings**
-
-10. Settings → **Accelerator = GPU**.
-11. **Add Input** → attach the **SH17** dataset so it appears under
-    `/kaggle/input/`.
-
-Now run Cells 1 → 5 in order.
+The repo is public, so no token or Kaggle Secret is needed. Now run Cells 1 → 5
+in order.
 
 ---
 

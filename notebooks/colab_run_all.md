@@ -4,15 +4,15 @@ Run these cells top to bottom on a **Colab GPU** runtime (Runtime → Change
 runtime type → GPU). Every stage **skips itself if its output already exists on
 Drive**, so after a disconnect you just re-run from the top and it continues.
 All training outputs are written to a **Drive** project folder so nothing is
-lost. Needs: `MyDrive/ppe5_data.zip` (contains a top-level `ppe5/` folder) and a
-Colab Secret **`GITHUB_TOKEN`** (read-only, this-repo).
+lost. Needs only `MyDrive/ppe5_data.zip` (contains a top-level `ppe5/` folder).
+The repo is public, so no GitHub token is required.
 
 ---
 
 ## Cell 1 — Paths & settings (edit here if needed)
 
 ```python
-import os
+import os, shutil
 DRIVE   = "/content/drive/MyDrive"
 PROJECT = f"{DRIVE}/ppe_runs"            # training weights/logs (survive disconnect)
 RES_DR  = f"{DRIVE}/ppe_results"         # eval/benchmark/compare JSONs backup
@@ -53,32 +53,18 @@ else:
 print("dataset ready:", os.path.isfile(DATA))
 ```
 
-## Cell 4 — Clone or update the repo (token from Colab Secrets)
+## Cell 4 — Clone or update the repo (public, no token)
 
 ```python
-import base64, shutil, subprocess
-from google.colab import userdata
-token = userdata.get("GITHUB_TOKEN")
-auth  = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-env = os.environ.copy()
-env["GIT_TERMINAL_PROMPT"] = "0"; env["GIT_CONFIG_COUNT"] = "1"
-env["GIT_CONFIG_KEY_0"] = "http.extraheader"
-env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {auth}"   # token NOT in argv
-try:
-    if os.path.isdir(CODE):
-        subprocess.run(["git","-C",CODE,"pull","--ff-only"], check=True, env=env,
-                       text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        print("repo updated")
-    else:
-        subprocess.run(["git","clone","--depth","1",
-                        f"https://github.com/{REPO}.git", CODE], check=True, env=env,
-                       text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        print("repo cloned")
-except subprocess.CalledProcessError as e:
-    print("git failed:\n", e.stderr); raise SystemExit("Check GITHUB_TOKEN / access.")
-finally:
-    token=None; auth=None; env["GIT_CONFIG_VALUE_0"]=""
-subprocess.run(["git","-C",CODE,"log","--oneline","-1"])
+import subprocess
+if os.path.isdir(CODE):
+    subprocess.run(["git", "-C", CODE, "pull", "--ff-only"])
+    print("repo updated")
+else:
+    subprocess.run(["git", "clone", "--depth", "1",
+                    f"https://github.com/{REPO}.git", CODE])
+    print("repo cloned")
+subprocess.run(["git", "-C", CODE, "log", "--oneline", "-1"])
 ```
 
 ## Cell 5 — Install deps + print hardware/versions

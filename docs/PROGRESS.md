@@ -50,8 +50,8 @@ _Last updated: 2026-12-06 (Stage 1 built)._
 
 **GATE 1 — now:** On a Colab GPU runtime, run `notebooks/colab_run_all.md`
 cells 1–7 and send me the **Cell 7 output** (both smoke wall times and the
-per-epoch estimates). Prerequisites: `MyDrive/ppe5_data.zip` present and the
-`GITHUB_TOKEN` Colab secret set. I will then pick a single `EPOCHS` value (same
+per-epoch estimates). Prerequisite: `MyDrive/ppe5_data.zip` present (the repo is
+public, so no GitHub token is needed). I will then pick a single `EPOCHS` value (same
 for both models, each under 3 hours) for you to put in Cell 1 before the full
 training cells.
 

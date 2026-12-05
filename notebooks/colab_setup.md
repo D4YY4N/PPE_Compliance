@@ -9,11 +9,8 @@ to **Google Drive** via `--project` so they survive a disconnect.
 > 2. Put your built dataset zip at **`MyDrive/ppe5_data.zip`** in Google Drive.
 >    The zip must contain a top-level `ppe5/` folder (with `images/`, `labels/`,
 >    `data.yaml`), so it unzips to `/content/ppe5`.
-> 3. Add a Colab **Secret** named **`GITHUB_TOKEN`** (left sidebar → key icon)
->    holding a read-only, this-repo-only token, and enable it for this notebook.
 
-The token is read from Colab Secrets into memory only — it is **never printed
-and never written to disk** (passed to git via environment config).
+The repo is public, so cloning needs no GitHub token.
 
 ---
 
@@ -38,40 +35,15 @@ assert os.path.isfile(ZIP), f"Not found: {ZIP}"
 print("dataset ready:", os.path.isfile('/content/ppe5/data.yaml'))
 ```
 
-## Cell 3 — Clone the private repo (token from Colab Secrets)
+## Cell 3 — Clone the repo (public, no token)
 
 ```python
-import os, base64, shutil, subprocess
-from google.colab import userdata
-
-REPO = "D4YY4N/PPE_Compliance"
+import os, shutil, subprocess
 DEST = "/content/PPE_Compliance"
-url  = f"https://github.com/{REPO}.git"
-
-token = userdata.get("GITHUB_TOKEN")           # read into memory only
-auth  = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-
-os.chdir("/content")
 if os.path.exists(DEST):
     shutil.rmtree(DEST)
-
-env = os.environ.copy()
-env["GIT_TERMINAL_PROMPT"] = "0"
-env["GIT_CONFIG_COUNT"] = "1"
-env["GIT_CONFIG_KEY_0"] = "http.extraheader"
-env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {auth}"   # token NOT in argv
-
-try:
-    subprocess.run(["git", "clone", "--depth", "1", url, DEST],
-                   check=True, env=env, text=True,
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    print("Clone OK")
-except subprocess.CalledProcessError as e:
-    print("Clone failed. git said:\n", e.stderr)   # stderr has no token
-    raise SystemExit("Check the GITHUB_TOKEN secret and repo access, then re-run.")
-finally:
-    token = None; auth = None; env["GIT_CONFIG_VALUE_0"] = ""
-
+subprocess.run(["git", "clone", "--depth", "1",
+                "https://github.com/D4YY4N/PPE_Compliance.git", DEST])
 os.chdir(DEST)
 subprocess.run(["git", "-C", DEST, "log", "--oneline", "-1"])
 ```
