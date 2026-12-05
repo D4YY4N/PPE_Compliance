@@ -208,6 +208,24 @@ def resolve_split_dir(yaml_dir, root, value):
 # --------------------------------------------------------------------------- #
 # 3. Collect images and labels
 # --------------------------------------------------------------------------- #
+def _resolve_listed_image(line, base):
+    """Resolve one line of a *_files.txt list to a real image path.
+    Handles absolute paths, paths relative to the list's folder, a bare
+    filename (look in <base>/images/), and an 'images/...'-prefixed path."""
+    line = line.strip().replace("\\", "/")
+    candidates = []
+    if os.path.isabs(line):
+        candidates.append(line)
+    candidates.append(os.path.join(base, line))                      # as-is
+    candidates.append(os.path.join(base, "images", os.path.basename(line)))
+    candidates.append(os.path.join(base, "images", line))
+    for c in candidates:
+        if os.path.isfile(c):
+            return os.path.normpath(c)
+    # Nothing existed; return the most likely intended path for reporting.
+    return os.path.normpath(candidates[1])
+
+
 def list_images(split_path):
     """Return a list of image file paths for a split (dir or .txt list)."""
     if split_path is None or not os.path.exists(split_path):
@@ -216,8 +234,7 @@ def list_images(split_path):
         with open(split_path, "r", encoding="utf-8") as fh:
             lines = [ln.strip() for ln in fh if ln.strip()]
         base = os.path.dirname(split_path)
-        return [ln if os.path.isabs(ln) else os.path.normpath(os.path.join(base, ln))
-                for ln in lines]
+        return [_resolve_listed_image(ln, base) for ln in lines]
     imgs = []
     for ext in IMG_EXTS:
         imgs.extend(glob.glob(os.path.join(split_path, "**", "*" + ext),
