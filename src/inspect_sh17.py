@@ -97,21 +97,78 @@ def report_environment():
 # 2. Locate and parse the dataset YAML
 # --------------------------------------------------------------------------- #
 def find_yaml(dataset_path):
-    """Return the path to the dataset's YAML file."""
+    """Return the path to a dataset YAML file, or None if there isn't one.
+    SH17 may ship without a data.yaml, so this is not fatal."""
     if os.path.isfile(dataset_path) and dataset_path.endswith((".yaml", ".yml")):
         return dataset_path
-    # Prefer a file literally called data.yaml, else the first *.yaml found.
+    search_root = dataset_path
+    if os.path.isfile(search_root):
+        search_root = os.path.dirname(search_root)
     candidates = []
-    for pat in ("data.yaml", "data.yml", "*.yaml", "*.yml"):
-        candidates.extend(sorted(glob.glob(os.path.join(dataset_path, pat))))
-    if not candidates:
-        # search one level down too
-        for pat in ("*/data.yaml", "*/*.yaml", "*/*.yml"):
-            candidates.extend(sorted(glob.glob(os.path.join(dataset_path, pat))))
-    if not candidates:
-        raise FileNotFoundError(
-            f"No YAML (data.yaml) found under: {dataset_path}")
-    return candidates[0]
+    for pat in ("data.yaml", "data.yml", "*.yaml", "*.yml",
+                "*/data.yaml", "*/*.yaml", "*/*.yml"):
+        candidates.extend(sorted(glob.glob(os.path.join(search_root, pat))))
+    return candidates[0] if candidates else None
+
+
+def find_names_file(dataset_root):
+    """Look for a class-names list shipped with the dataset: classes.txt,
+    obj.names, *.names, classes.names (one class name per line, id = line no).
+    Returns (path, {id: name}) or (None, None)."""
+    patterns = ("classes.txt", "obj.names", "classes.names", "names.txt", "*.names")
+    for pat in patterns:
+        for depth in ("", "*/", "*/*/"):
+            for p in sorted(glob.glob(os.path.join(dataset_root, depth + pat))):
+                try:
+                    with open(p, "r", encoding="utf-8") as fh:
+                        lines = [ln.strip() for ln in fh if ln.strip()]
+                except OSError:
+                    continue
+                if lines:
+                    return p, {i: lines[i] for i in range(len(lines))}
+    return None, None
+
+
+def print_tree(root, max_depth=3, max_entries=25):
+    """Print the folder tree under `root` down to max_depth levels."""
+    root = os.path.abspath(root)
+    base_depth = root.rstrip(os.sep).count(os.sep)
+    for cur, dirs, files in os.walk(root):
+        depth = cur.rstrip(os.sep).count(os.sep) - base_depth
+        if depth > max_depth:
+            dirs[:] = []
+            continue
+        indent = "  " * depth
+        print(f"{indent}{os.path.basename(cur) or cur}/")
+        if depth == max_depth:
+            dirs[:] = []
+        shown = sorted(files)[:max_entries]
+        for f in shown:
+            print(f"{indent}  {f}")
+        if len(files) > max_entries:
+            print(f"{indent}  ... (+{len(files) - max_entries} more files)")
+        dirs.sort()
+
+
+def resolve_names(args, dataset_root, yaml_names, yaml_path, seen_ids):
+    """Decide the {id: name} map and where it came from.
+    Priority: --names > --names-file > yaml names > shipped names file >
+    numeric fallback (ids seen in the labels). Returns (names, source, fallback)."""
+    if args.names:
+        parts = [p.strip() for p in args.names.split(",") if p.strip()]
+        return {i: parts[i] for i in range(len(parts))}, "--names argument", False
+    if args.names_file:
+        with open(args.names_file, "r", encoding="utf-8") as fh:
+            lines = [ln.strip() for ln in fh if ln.strip()]
+        return ({i: lines[i] for i in range(len(lines))},
+                f"--names-file {args.names_file}", False)
+    if yaml_names:
+        return dict(yaml_names), f"data.yaml ({yaml_path})", False
+    npath, nmap = find_names_file(dataset_root)
+    if nmap:
+        return nmap, f"names file shipped with dataset ({npath})", False
+    return ({cid: str(cid) for cid in sorted(seen_ids)},
+            "numeric IDs from label files (no names shipped or supplied)", True)
 
 
 def parse_names(raw_names):
@@ -219,7 +276,16 @@ def detect_splits(dataset_root, yaml_dir, root, cfg):
     if splits:
         return splits, "data.yaml train/val entries"
 
-    bases = _dedup([root, yaml_dir, dataset_root])
+    # Search the given roots AND their immediate subfolders (the dataset may
+    # sit one level below the path you pass, e.g. .../mugheesahmad/SH17/).
+    subdirs = []
+    for b in (dataset_root, root, yaml_dir):
+        if b and os.path.isdir(b):
+            for name in sorted(os.listdir(b)):
+                sub = os.path.join(b, name)
+                if os.path.isdir(sub):
+                    subdirs.append(sub)
+    bases = _dedup([root, yaml_dir, dataset_root] + subdirs)
 
     # (A) images/<split> folders
     for base in bases:
@@ -292,101 +358,94 @@ def draw_samples(all_images, names, n=20):
 # --------------------------------------------------------------------------- #
 def main():
     ap = argparse.ArgumentParser(description="Inspect the SH17 PPE dataset.")
-    ap.add_argument("dataset_path", help="Path to the SH17 dataset (folder or data.yaml).")
+    ap.add_argument("dataset_path",
+                    help="Path to the SH17 dataset root (folder with images/labels), "
+                         "or a data.yaml.")
     ap.add_argument("--num-samples", type=int, default=20,
                     help="How many annotated sample images to draw (default 20).")
+    ap.add_argument("--names", default=None,
+                    help="Comma-separated class names in id order, e.g. "
+                         "\"person,head,...\" (overrides any shipped names).")
+    ap.add_argument("--names-file", default=None,
+                    help="Text file with one class name per line (id = line number).")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     env = report_environment()
 
-    # ---- parse yaml ----
+    # ---- optional yaml (SH17 may ship without one) ----
     yaml_path = find_yaml(args.dataset_path)
-    yaml_dir = os.path.dirname(os.path.abspath(yaml_path))
-    with open(yaml_path, "r", encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh)
-    names = parse_names(cfg.get("names"))
-    root = cfg.get("path")
-    if root and not os.path.isabs(root):
-        root = os.path.normpath(os.path.join(yaml_dir, root))
+    yaml_names = {}
+    root = None
+    yaml_dir = None
+    cfg = {}
+    if yaml_path:
+        yaml_dir = os.path.dirname(os.path.abspath(yaml_path))
+        try:
+            with open(yaml_path, "r", encoding="utf-8") as fh:
+                cfg = yaml.safe_load(fh) or {}
+        except Exception as exc:
+            print(f"  [warn] could not read {yaml_path}: {exc}")
+        if cfg.get("names") is not None:
+            try:
+                yaml_names = parse_names(cfg.get("names"))
+            except Exception:
+                yaml_names = {}
+        root = cfg.get("path")
+        if root and not os.path.isabs(root):
+            root = os.path.normpath(os.path.join(yaml_dir, root))
 
-    print("=" * 70)
-    print(f"DATASET YAML: {yaml_path}")
-    print("=" * 70)
-    print(f"  Declared class count (nc): {cfg.get('nc', len(names))}")
-    print(f"  Classes found: {len(names)}")
-    print("  Class list (id: name):")
-    for cid in sorted(names):
-        print(f"    {cid:3d}: {names[cid]}")
-    print()
-
-    # Exact class-names string (for pasting to the advisor).
-    names_list = [names[i] for i in sorted(names)]
-    names_csv = ", ".join(names_list)
-    print("  Exact class-names string (comma-separated, id order 0..N-1):")
-    print(f"    {names_csv}")
-    print("  As a list:")
-    print(f"    {names_list}")
-    names_txt = os.path.join(RESULTS_DIR, "sh17_class_names.txt")
-    with open(names_txt, "w", encoding="utf-8") as fh:
-        fh.write("SH17 classes (id: name)\n")
-        for cid in sorted(names):
-            fh.write(f"{cid}: {names[cid]}\n")
-        fh.write("\nComma-separated (id order 0..N-1):\n")
-        fh.write(names_csv + "\n")
-        fh.write("\nAs a list:\n")
-        fh.write(str(names_list) + "\n")
-    print(f"  (saved to {names_txt})")
-    print()
-
-    # ---- detect layout + gather splits ----
+    # ---- dataset root ----
     dataset_root = args.dataset_path
     if os.path.isfile(dataset_root):
         dataset_root = os.path.dirname(dataset_root)
     dataset_root = os.path.abspath(dataset_root)
+    if yaml_dir is None:
+        yaml_dir = dataset_root
 
+    print("=" * 70)
+    print("DATASET")
+    print("=" * 70)
+    print(f"  Root: {dataset_root}")
+    print(f"  YAML: {yaml_path if yaml_path else 'none found (OK — SH17 may not ship one)'}")
+    print()
+
+    # ---- detect layout (no yaml required) ----
     splits, layout_desc = detect_splits(dataset_root, yaml_dir, root, cfg)
     if not splits:
         print("=" * 70)
-        print("ERROR: could not recognise the SH17 folder layout.")
+        print("ERROR: could not recognise the dataset layout. I will not guess.")
         print("=" * 70)
         print("  I looked for, but did not find, any of:")
-        print("    (0) train/val entries in data.yaml pointing to real images")
+        print("    (0) train/val entries in a data.yaml pointing to real images")
         print("    (A) images/train + images/val folders")
         print("    (B) train_files.txt + val_files.txt lists")
-        print("\n  What is actually at the top level of the paths I checked:")
-        for base in _dedup([root, yaml_dir, dataset_root]):
-            if base and os.path.isdir(base):
-                try:
-                    entries = sorted(os.listdir(base))
-                except OSError:
-                    continue
-                print(f"    {base}:")
-                for e in entries[:40]:
-                    print(f"      - {e}")
-        print("\n  Point the script at the folder that holds data.yaml and the")
-        print("  images/labels (or the *_files.txt lists), then re-run.")
+        print("\n  Folder tree I found (up to 3 levels):")
+        print_tree(dataset_root, max_depth=3)
+        print("\n  Re-run pointing at the folder that holds the images and labels")
+        print("  (or the *_files.txt lists).")
         sys.exit(2)
-
     print(f"  Detected layout: {layout_desc}")
     print()
 
+    # ---- scan labels: counts + which class ids actually appear ----
     per_split = {}
-    class_counts = {cid: 0 for cid in names}
     per_split_class = {}
+    class_counts = {}
     all_images = []
-
+    seen_ids = set()
     for key, images in splits.items():
         all_images.extend(images)
         inst = 0
         labels_present = 0
-        sc = {cid: 0 for cid in names}
+        sc = {}
         for img in images:
             lp = image_to_label(img)
             if os.path.isfile(lp):
                 labels_present += 1
             for cid, *_ in read_label(lp):
                 inst += 1
+                seen_ids.add(cid)
                 class_counts[cid] = class_counts.get(cid, 0) + 1
                 sc[cid] = sc.get(cid, 0) + 1
         per_split[key] = {
@@ -395,6 +454,51 @@ def main():
             "instance_count": inst,
         }
         per_split_class[key] = sc
+
+    # ---- resolve class names ----
+    names, names_source, is_fallback = resolve_names(
+        args, dataset_root, yaml_names, yaml_path, seen_ids)
+    for cid in seen_ids:          # every id seen in labels must have a label
+        names.setdefault(cid, str(cid))
+    all_ids = sorted(set(names) | seen_ids)
+
+    print("=" * 70)
+    print("CLASSES")
+    print("=" * 70)
+    print(f"  Source of class names: {names_source}")
+    if is_fallback:
+        print("  >> WARNING: no class-name list was shipped with the dataset and")
+        print("  >> none was supplied, so the names below are just the NUMERIC IDs")
+        print("  >> found in the label files. To attach real names, re-run with")
+        print("  >> --names \"person,head,...\" or --names-file <file>, using the")
+        print("  >> SH17 class list from the dataset README or the SH17 paper.")
+    print(f"  Classes to report: {len(all_ids)}  (distinct ids in labels: {len(seen_ids)})")
+    print("  Class list (id: name):")
+    for cid in all_ids:
+        print(f"    {cid:3d}: {names.get(cid, str(cid))}")
+    print()
+
+    # Exact class-names string (for pasting to the advisor).
+    names_list = [names.get(i, str(i)) for i in all_ids]
+    names_csv = ", ".join(names_list)
+    print("  Exact class-names string (comma-separated, id order):")
+    print(f"    {names_csv}")
+    print("  As a list:")
+    print(f"    {names_list}")
+    names_txt = os.path.join(RESULTS_DIR, "sh17_class_names.txt")
+    with open(names_txt, "w", encoding="utf-8") as fh:
+        fh.write(f"Source of class names: {names_source}\n")
+        if is_fallback:
+            fh.write("WARNING: numeric fallback — these are label IDs, not real names.\n")
+        fh.write("\nClasses (id: name)\n")
+        for cid in all_ids:
+            fh.write(f"{cid}: {names.get(cid, str(cid))}\n")
+        fh.write("\nComma-separated (id order):\n")
+        fh.write(names_csv + "\n")
+        fh.write("\nAs a list:\n")
+        fh.write(str(names_list) + "\n")
+    print(f"  (saved to {names_txt})")
+    print()
 
     print("=" * 70)
     print("IMAGE COUNTS PER SPLIT")
@@ -411,10 +515,10 @@ def main():
     print("=" * 70)
     print("INSTANCE COUNTS PER CLASS (all splits)")
     print("=" * 70)
-    for cid in sorted(names):
+    for cid in all_ids:
         n = class_counts.get(cid, 0)
         pct = (100.0 * n / total_inst) if total_inst else 0.0
-        print(f"    {cid:3d}  {names[cid]:22s}: {n:8d}  ({pct:5.2f}%)")
+        print(f"    {cid:3d}  {names.get(cid, str(cid)):22s}: {n:8d}  ({pct:5.2f}%)")
     print()
 
     # ---- draw samples ----
@@ -430,10 +534,10 @@ def main():
     class_csv = os.path.join(RESULTS_DIR, "sh17_class_counts.csv")
     with open(class_csv, "w", encoding="utf-8") as fh:
         fh.write("class_id,class_name,instance_count,percent_of_total\n")
-        for cid in sorted(names):
+        for cid in all_ids:
             n = class_counts.get(cid, 0)
             pct = (100.0 * n / total_inst) if total_inst else 0.0
-            fh.write(f"{cid},{names[cid]},{n},{pct:.4f}\n")
+            fh.write(f"{cid},{names.get(cid, str(cid))},{n},{pct:.4f}\n")
 
     # Per-split CSV
     split_csv = os.path.join(RESULTS_DIR, "sh17_split_counts.csv")
@@ -446,13 +550,17 @@ def main():
     # Full JSON summary
     summary = {
         "environment": env,
+        "dataset_root": dataset_root,
         "yaml_path": yaml_path,
-        "classes": {str(cid): names[cid] for cid in sorted(names)},
-        "num_classes": len(names),
+        "layout": layout_desc,
+        "class_names_source": names_source,
+        "names_are_numeric_fallback": is_fallback,
+        "classes": {str(cid): names.get(cid, str(cid)) for cid in all_ids},
+        "num_classes": len(all_ids),
         "per_split": per_split,
-        "class_counts": {str(cid): class_counts.get(cid, 0) for cid in sorted(names)},
+        "class_counts": {str(cid): class_counts.get(cid, 0) for cid in all_ids},
         "per_split_class_counts": {
-            k: {str(cid): v[cid] for cid in sorted(names)} for k, v in per_split_class.items()
+            k: {str(cid): v.get(cid, 0) for cid in all_ids} for k, v in per_split_class.items()
         },
         "totals": {"images": total_images, "instances": total_inst},
         "sample_images": saved,
