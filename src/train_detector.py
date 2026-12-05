@@ -256,6 +256,18 @@ def main():
     ap.add_argument("--name", default=None, help="Run name (default = model).")
     ap.add_argument("--device", default="0", help="GPU device (default 0).")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--workers", type=int, default=2,
+                    help="Dataloader workers (default 2; Colab has 2 CPU cores).")
+    ap.add_argument("--patience", type=int, default=10,
+                    help="Early-stopping patience in epochs (default 10).")
+    ap.add_argument("--save-period", type=int, default=1,
+                    help="Save a checkpoint every N epochs (default 1 = every epoch, "
+                         "so a Drive --project loses nothing on disconnect; -1 off).")
+    ap.add_argument("--amp", action=argparse.BooleanOptionalAction, default=True,
+                    help="Mixed precision training (default on; --no-amp to disable).")
+    ap.add_argument("--cache", choices=["none", "ram", "disk"], default="none",
+                    help="Image cache. 'ram' is fastest but memory-hungry; keep 'none' "
+                         "unless RAM allows (do not exceed ~10 GB).")
     ap.add_argument("--resume", action="store_true",
                     help="Resume an interrupted run of the same name.")
     ap.add_argument("--smoke", action="store_true",
@@ -300,6 +312,11 @@ def main():
         name=name,
         device=args.device,
         seed=args.seed,
+        workers=args.workers,
+        patience=args.patience,
+        save_period=args.save_period,
+        amp=args.amp,
+        cache=(False if args.cache == "none" else args.cache),
         exist_ok=True,
         resume=args.resume,
         plots=True,
