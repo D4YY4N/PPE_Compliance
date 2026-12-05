@@ -429,14 +429,30 @@ def main():
         print("=" * 70)
         print("ERROR: could not recognise the dataset layout. I will not guess.")
         print("=" * 70)
-        print("  I looked for, but did not find, any of:")
-        print("    (0) train/val entries in a data.yaml pointing to real images")
-        print("    (A) images/train + images/val folders")
-        print("    (B) train_files.txt + val_files.txt lists")
-        print("\n  Folder tree I found (up to 3 levels):")
-        print_tree(dataset_root, max_depth=3)
-        print("\n  Re-run pointing at the folder that holds the images and labels")
-        print("  (or the *_files.txt lists).")
+        if not os.path.isdir(dataset_root):
+            print(f"  The path you gave does not exist:\n    {dataset_root}")
+            anc = dataset_root
+            while anc and not os.path.isdir(anc) and os.path.dirname(anc) != anc:
+                anc = os.path.dirname(anc)
+            if anc and os.path.isdir(anc):
+                print(f"\n  Nearest existing folder: {anc}")
+                try:
+                    for e in sorted(os.listdir(anc))[:40]:
+                        print(f"    - {e}")
+                except OSError:
+                    pass
+        else:
+            print("  I looked for, but did not find, any of:")
+            print("    (0) train/val entries in a data.yaml pointing to real images")
+            print("    (A) images/train + images/val folders")
+            print("    (B) train_files.txt + val_files.txt lists")
+            print(f"\n  Folder tree under {dataset_root} (up to 3 levels):")
+            print_tree(dataset_root, max_depth=3)
+        if os.path.isdir("/kaggle/input"):
+            print("\n  Datasets available under /kaggle/input (pick the right one):")
+            print_tree("/kaggle/input", max_depth=2)
+        print("\n  Set the path to the folder that holds the images and labels")
+        print("  (or the *_files.txt lists), then re-run.")
         sys.exit(2)
     print(f"  Detected layout: {layout_desc}")
     print()
