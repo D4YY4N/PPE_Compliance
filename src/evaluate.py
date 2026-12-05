@@ -41,6 +41,27 @@ def load_model(weights, arch=None):
     return YOLO(weights)
 
 
+def resolve_data_yaml(data_arg):
+    """If the dataset is a read-only Kaggle input, the path: baked into data.yaml
+    at build time no longer exists; point it at the folder the yaml sits in and
+    write a corrected copy to a writeable folder. If path: is already valid, use
+    it unchanged."""
+    data_path = os.path.abspath(data_arg)
+    with open(data_path, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    p = cfg.get("path")
+    if p and os.path.isdir(p):
+        return data_path
+    cfg["path"] = os.path.dirname(data_path)
+    workdir = "/kaggle/working" if os.path.isdir("/kaggle/working") else RESULTS_DIR
+    os.makedirs(workdir, exist_ok=True)
+    fixed = os.path.join(workdir, "data_resolved.yaml")
+    with open(fixed, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True)
+    print(f"  data.yaml path: '{p}' not on disk -> using resolved copy: {fixed}")
+    return fixed
+
+
 def count_gt_per_class(data_yaml, split, names):
     """Count ground-truth boxes per class id in a split's label files."""
     with open(data_yaml, "r", encoding="utf-8") as fh:
@@ -77,7 +98,8 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report_environment()
 
-    with open(args.data, "r", encoding="utf-8") as fh:
+    data_yaml = resolve_data_yaml(args.data)
+    with open(data_yaml, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     raw_names = cfg.get("names", {})
     if isinstance(raw_names, list):
@@ -85,7 +107,7 @@ def main():
     else:
         names = {int(k): v for k, v in raw_names.items()}
 
-    gt_counts, n_test_imgs = count_gt_per_class(args.data, args.split, names)
+    gt_counts, n_test_imgs = count_gt_per_class(data_yaml, args.split, names)
     name = args.name or os.path.splitext(os.path.basename(args.weights))[0]
 
     print("=" * 70)
@@ -99,7 +121,7 @@ def main():
     print()
 
     model = load_model(args.weights, args.arch)
-    metrics = model.val(data=args.data, split=args.split, conf=args.conf,
+    metrics = model.val(data=data_yaml, split=args.split, conf=args.conf,
                         iou=args.iou, imgsz=args.imgsz, device=args.device,
                         plots=False, verbose=True)
 

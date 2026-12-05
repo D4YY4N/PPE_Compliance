@@ -41,6 +41,26 @@ def load_model(weights, arch=None):
     return YOLO(weights)
 
 
+def resolve_data_yaml(data_arg):
+    """If the dataset is a read-only Kaggle input, the path: baked into data.yaml
+    no longer exists; point it at the folder the yaml sits in and write a
+    corrected copy to a writeable folder. Valid path: is used unchanged."""
+    data_path = os.path.abspath(data_arg)
+    with open(data_path, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    p = cfg.get("path")
+    if p and os.path.isdir(p):
+        return data_path
+    cfg["path"] = os.path.dirname(data_path)
+    workdir = "/kaggle/working" if os.path.isdir("/kaggle/working") else RESULTS_DIR
+    os.makedirs(workdir, exist_ok=True)
+    fixed = os.path.join(workdir, "data_resolved.yaml")
+    with open(fixed, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True)
+    print(f"  data.yaml path: '{p}' not on disk -> using resolved copy: {fixed}")
+    return fixed
+
+
 def gather_images(data_yaml, source, need):
     if source:
         imgs = []
@@ -81,7 +101,8 @@ def main():
     report_environment()
 
     name = args.name or os.path.splitext(os.path.basename(args.weights))[0]
-    images = gather_images(args.data, args.source, args.num_images + args.warmup)
+    data_yaml = resolve_data_yaml(args.data) if not args.source else args.data
+    images = gather_images(data_yaml, args.source, args.num_images + args.warmup)
     if len(images) < args.warmup + 10:
         print(f"ERROR: found only {len(images)} images; need more to benchmark.")
         sys.exit(2)

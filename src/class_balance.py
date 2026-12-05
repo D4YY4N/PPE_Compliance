@@ -45,6 +45,16 @@ def load_names(cfg):
     return {int(k): v for k, v in raw.items()}
 
 
+def resolve_root(cfg, data_path):
+    """Dataset root for resolving split dirs. Uses the yaml's path: if it exists
+    on disk, else the folder the yaml sits in. This lets the same data.yaml work
+    whether it's in /kaggle/working or attached read-only under /kaggle/input."""
+    p = cfg.get("path")
+    if p and os.path.isdir(p):
+        return p
+    return os.path.dirname(os.path.abspath(data_path))
+
+
 def split_image_dir(cfg, root, split):
     rel = cfg.get(split)
     if not rel:
@@ -81,7 +91,7 @@ def main():
     with open(args.data, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     names = load_names(cfg)
-    root = cfg.get("path", os.path.dirname(os.path.abspath(args.data)))
+    root = resolve_root(cfg, args.data)
 
     per_split = {}
     for split in SPLITS:

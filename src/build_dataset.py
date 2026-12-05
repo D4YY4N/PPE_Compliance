@@ -31,13 +31,14 @@ import csv
 import glob
 import time
 import argparse
+import multiprocessing as mp
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
 
-import cv2
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from inspect_sh17 import _resolve_listed_image, read_label, image_to_label  # noqa: E402
@@ -167,17 +168,41 @@ def find_list_file(root, name):
 
 def resize_and_save(src_img_path, dst_jpg_path):
     """Resize so the longest side <= MAX_SIDE (never upscale), save JPEG q90.
-    Returns True on success."""
-    img = cv2.imread(src_img_path)
-    if img is None:
+
+    Uses PIL. For JPEG sources it calls Image.draft() BEFORE loading, so the
+    decoder shrinks the image while reading (reads at a reduced DCT scale that
+    is still >= the target) instead of fully decoding a huge image and then
+    downsampling — a large speed-up on big photos. draft() is a no-op for
+    non-JPEG formats. The final size still follows the exact same policy as
+    before (longest side <= MAX_SIDE, never upscale). Returns True on success.
+    """
+    im = None
+    try:
+        im = Image.open(src_img_path)
+        w, h = im.size
+        scale = min(1.0, float(MAX_SIDE) / max(w, h))
+        target = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+        # Hint the (JPEG) decoder to read at a reduced scale near the target.
+        im.draft(None, target)
+        im = im.convert("RGB")
+        if im.size != target:
+            im = im.resize(target, Image.LANCZOS)
+        im.save(dst_jpg_path, "JPEG", quality=JPEG_QUALITY)
+        return True
+    except Exception:
         return False
-    h, w = img.shape[:2]
-    scale = min(1.0, float(MAX_SIDE) / max(h, w))
-    if scale < 1.0:
-        img = cv2.resize(img, (int(round(w * scale)), int(round(h * scale))),
-                         interpolation=cv2.INTER_AREA)
-    cv2.imwrite(dst_jpg_path, img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-    return True
+    finally:
+        if im is not None:
+            try:
+                im.close()
+            except Exception:
+                pass
+
+
+def _resize_worker(task):
+    """Pool worker: task = (src, dst). Returns (dst, ok)."""
+    src, dst = task
+    return dst, resize_and_save(src, dst)
 
 
 def write_label(path, out_rows):
@@ -206,32 +231,67 @@ def unique_basename(name, used):
 # Split processing
 # --------------------------------------------------------------------------- #
 def process_sh17_split(split, image_paths, out_dir, params, counts, basenames,
-                       limit=None):
-    """Derive + copy one SH17 split (train/val). Returns images written."""
+                       limit=None, workers=1):
+    """Derive + copy one SH17 split (train/val). Returns images written.
+
+    Two phases, so the slow image copy/resize runs in parallel across CPU cores:
+      1. (sequential, cheap) read each label, derive the 5-class boxes, tally
+         counts, and assign a unique output basename.
+      2. (parallel) resize + save every image; labels are written only for the
+         images that saved successfully, so the output content is unchanged.
+    """
     img_out = os.path.join(out_dir, "images", split)
     lbl_out = os.path.join(out_dir, "labels", split)
     os.makedirs(img_out, exist_ok=True)
     os.makedirs(lbl_out, exist_ok=True)
 
+    if limit is not None:
+        image_paths = image_paths[:limit]
+
     t0 = time.time()
-    written = 0
-    for i, img_path in enumerate(image_paths):
-        if limit is not None and written >= limit:
-            break
+
+    # Phase 1 — derive labels + plan output names (fast, order-preserving).
+    plan = []   # (src_img, dst_img, dst_lbl, out_rows)
+    for img_path in image_paths:
         rows = read_label(image_to_label(img_path))
         out_rows, c = derive_boxes(rows, **params)
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
-
         name = unique_basename(img_path, basenames[split])
-        if not resize_and_save(img_path, os.path.join(img_out, name + ".jpg")):
-            continue
-        write_label(os.path.join(lbl_out, name + ".txt"), out_rows)
-        written += 1
-        if written % 500 == 0:
-            print(f"    [{split}] {written} images "
-                  f"({time.time() - t0:.1f}s elapsed)")
-    print(f"  {split}: wrote {written} images in {time.time() - t0:.1f}s")
+        plan.append((img_path,
+                     os.path.join(img_out, name + ".jpg"),
+                     os.path.join(lbl_out, name + ".txt"),
+                     out_rows))
+
+    # Phase 2 — resize + save images in parallel.
+    copy_tasks = [(p[0], p[1]) for p in plan]
+    total = len(copy_tasks)
+    ok = {}
+    workers = max(1, int(workers))
+    if workers == 1 or total < 2:
+        for j, task in enumerate(copy_tasks, 1):
+            dst, good = _resize_worker(task)
+            ok[dst] = good
+            if j % 500 == 0:
+                print(f"    [{split}] {j}/{total} images "
+                      f"({time.time() - t0:.1f}s elapsed)")
+    else:
+        with mp.Pool(processes=workers) as pool:
+            for j, (dst, good) in enumerate(
+                    pool.imap(_resize_worker, copy_tasks, chunksize=8), 1):
+                ok[dst] = good
+                if j % 500 == 0:
+                    print(f"    [{split}] {j}/{total} images "
+                          f"({time.time() - t0:.1f}s elapsed)")
+
+    # Write labels only for images that were saved (unchanged behaviour).
+    written = 0
+    for _src, dst_img, dst_lbl, out_rows in plan:
+        if ok.get(dst_img):
+            write_label(dst_lbl, out_rows)
+            written += 1
+    print(f"  {split}: wrote {written} images in {time.time() - t0:.1f}s "
+          f"(workers={workers})")
     return written
 
 
@@ -283,7 +343,11 @@ def main():
     ap.add_argument("--min-person-height", type=float, default=0.12,
                     help="Min person-box height (fraction of image height) for no_vest.")
     ap.add_argument("--limit", type=int, default=None, help="Process at most N images per split (quick test).")
+    ap.add_argument("--workers", type=int, default=0,
+                    help="Parallel processes for image resize (0 = all CPU cores).")
     args = ap.parse_args()
+
+    workers = args.workers if args.workers and args.workers > 0 else (os.cpu_count() or 1)
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     out_dir = os.path.abspath(args.out)
@@ -320,6 +384,7 @@ def main():
           f"vest/person={args.vest_person_threshold}, "
           f"min_person_height={args.min_person_height}")
     print(f"  Limit     : {args.limit if args.limit else 'none (full run)'}")
+    print(f"  Workers   : {workers} (CPU cores for resize)")
     print(f"  train list: {len(train_imgs)} images")
     print(f"  val list  : {len(val_imgs)} images")
     print()
@@ -329,9 +394,9 @@ def main():
     t_all = time.time()
 
     n_train = process_sh17_split("train", train_imgs, out_dir, params, counts,
-                                 basenames, limit=args.limit)
+                                 basenames, limit=args.limit, workers=workers)
     n_val = process_sh17_split("val", val_imgs, out_dir, params, counts,
-                               basenames, limit=args.limit)
+                               basenames, limit=args.limit, workers=workers)
     n_test = 0
     if args.local_frames:
         n_test = process_local_split(args.local_frames, out_dir, basenames,

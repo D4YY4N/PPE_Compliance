@@ -23,6 +23,8 @@ try:
 except Exception:
     pass
 
+import yaml
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from inspect_sh17 import report_environment  # noqa: E402  (prints HW + versions)
 
@@ -47,6 +49,27 @@ def load_model(key):
         return RTDETR(weights)
     from ultralytics import YOLO
     return YOLO(weights)
+
+
+def resolve_data_yaml(data_arg, workdir):
+    """Ultralytics reads the yaml's own path: to find images. When the dataset
+    is attached as a READ-ONLY Kaggle input, the path: written at build time
+    (e.g. /kaggle/working/ppe5) no longer exists, so point it at the folder the
+    yaml actually sits in and write a corrected copy to a writeable folder. If
+    path: is already valid (local run, or a balanced yaml), use it unchanged."""
+    data_path = os.path.abspath(data_arg)
+    with open(data_path, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    p = cfg.get("path")
+    if p and os.path.isdir(p):
+        return data_path
+    cfg["path"] = os.path.dirname(data_path)
+    os.makedirs(workdir, exist_ok=True)
+    fixed = os.path.join(workdir, "data_resolved.yaml")
+    with open(fixed, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True)
+    print(f"  data.yaml path: '{p}' is not on disk -> wrote resolved copy: {fixed}")
+    return fixed
 
 
 def main():
@@ -75,6 +98,12 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report_environment()
 
+    # If the dataset is a read-only Kaggle input, correct the yaml's path:.
+    data_yaml = resolve_data_yaml(args.data, args.project)
+    print("  NOTE: if the dataset folder is read-only, Ultralytics will print a "
+          "'not writeable, cache not saved' WARNING for the label cache. That is "
+          "expected and harmless — training continues normally.")
+
     epochs = args.epochs
     fraction = args.fraction
     name = args.name or args.model
@@ -84,7 +113,7 @@ def main():
         name = name + "_smoke"
 
     train_kwargs = dict(
-        data=args.data,
+        data=data_yaml,
         epochs=epochs,
         imgsz=args.imgsz,
         batch=args.batch,

@@ -48,6 +48,16 @@ def load_names(cfg):
     return {int(k): v for k, v in raw.items()}
 
 
+def resolve_root(cfg, data_path):
+    """Dataset root for resolving split dirs: the yaml's path: if it exists on
+    disk, else the folder the yaml sits in. Lets the same data.yaml work whether
+    it's in /kaggle/working or attached read-only under /kaggle/input."""
+    p = cfg.get("path")
+    if p and os.path.isdir(p):
+        return p
+    return os.path.dirname(os.path.abspath(data_path))
+
+
 def list_train_images(cfg, root):
     rel = cfg.get("train")
     if not rel:
@@ -73,6 +83,9 @@ def main():
                     help="Path to the 5-class data.yaml.")
     ap.add_argument("--factor", type=int, default=4,
                     help="How many times to repeat each helmet/vest train image (default 4).")
+    ap.add_argument("--out-dir", default="/kaggle/working",
+                    help="Where to WRITE train_balanced.txt + data_balanced.yaml "
+                         "(must be writeable; the input dataset may be read-only).")
     args = ap.parse_args()
 
     if args.factor < 1:
@@ -83,7 +96,7 @@ def main():
     with open(data_path, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     names = load_names(cfg)
-    root = cfg.get("path", os.path.dirname(data_path))
+    root = resolve_root(cfg, data_path)
 
     train_imgs = list_train_images(cfg, root)
     if not train_imgs:
@@ -101,8 +114,10 @@ def main():
     before = box_counts(train_imgs, names)
     after = box_counts(balanced, names)
 
-    # ---- write train_balanced.txt (absolute paths) next to data.yaml ----
-    out_dir = root if os.path.isdir(root) else os.path.dirname(data_path)
+    # ---- write train_balanced.txt (absolute paths) to a WRITEABLE folder ----
+    # (the dataset root may be a read-only Kaggle input, so never write there.)
+    out_dir = os.path.abspath(args.out_dir)
+    os.makedirs(out_dir, exist_ok=True)
     list_path = os.path.join(out_dir, "train_balanced.txt")
     with open(list_path, "w", encoding="utf-8") as fh:
         for img in balanced:
