@@ -17,9 +17,10 @@ dist/
 # ---- Jupyter ----
 .ipynb_checkpoints/
 
-# ---- Data (kept out of the repo; folder preserved via .gitkeep) ----
-data/
+# ---- Data (contents kept out of the repo; a few small files are tracked) ----
+data/*
 !data/.gitkeep
+!data/sh17_names.txt
 
 # ---- Results (kept out; folder preserved; videos never tracked) ----
 results/*

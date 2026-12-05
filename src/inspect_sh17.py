@@ -45,6 +45,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
 SAMPLES_DIR = os.path.join(RESULTS_DIR, "sh17_samples")
 
+# Bundled SH17 class names (authors' sh17.yaml order) — used by default.
+DEFAULT_NAMES_FILE = os.path.join(PROJECT_ROOT, "data", "sh17_names.txt")
+
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
 
@@ -162,6 +165,13 @@ def resolve_names(args, dataset_root, yaml_names, yaml_path, seen_ids):
             lines = [ln.strip() for ln in fh if ln.strip()]
         return ({i: lines[i] for i in range(len(lines))},
                 f"--names-file {args.names_file}", False)
+    # Bundled SH17 names (default), unless the user disables it.
+    if not args.no_default_names and os.path.isfile(DEFAULT_NAMES_FILE):
+        with open(DEFAULT_NAMES_FILE, "r", encoding="utf-8") as fh:
+            lines = [ln.strip() for ln in fh if ln.strip()]
+        if lines:
+            return ({i: lines[i] for i in range(len(lines))},
+                    f"bundled default ({DEFAULT_NAMES_FILE})", False)
     if yaml_names:
         return dict(yaml_names), f"data.yaml ({yaml_path})", False
     npath, nmap = find_names_file(dataset_root)
@@ -368,6 +378,9 @@ def main():
                          "\"person,head,...\" (overrides any shipped names).")
     ap.add_argument("--names-file", default=None,
                     help="Text file with one class name per line (id = line number).")
+    ap.add_argument("--no-default-names", action="store_true",
+                    help="Ignore the bundled data/sh17_names.txt and use yaml/"
+                         "shipped names or numeric IDs instead.")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
