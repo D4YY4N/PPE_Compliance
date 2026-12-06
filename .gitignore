@@ -32,11 +32,15 @@ results/*.zip
 results/sh17_samples/
 
 # ---- Model weights / large binaries ----
+weights/
 *.pt
 *.pth
 *.onnx
 *.weights
 *.h5
+
+# ---- Archives (CVAT zips, dataset zips, etc.) ----
+*.zip
 
 # ---- Video files ----
 *.mp4

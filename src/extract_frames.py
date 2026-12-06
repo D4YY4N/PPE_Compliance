@@ -24,6 +24,7 @@ import os
 import sys
 import csv
 import glob
+import time
 import argparse
 
 try:
@@ -33,6 +34,8 @@ except Exception:
 
 import numpy as np
 import cv2
+
+cv2.setNumThreads(2)          # keep the laptop cool: no parallel decoding
 
 SEED = 42
 np.random.seed(SEED)
@@ -181,7 +184,9 @@ def main():
     print(f"  Found {len(videos)} video(s).")
 
     all_saved = []
-    for v in videos:
+    for i, v in enumerate(videos):
+        if i > 0:
+            time.sleep(1.0)       # short cool-down between videos
         all_saved.extend(
             extract_from_video(v, args.output_folder,
                                args.every_seconds, args.dup_threshold))
