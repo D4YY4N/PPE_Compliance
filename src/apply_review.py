@@ -38,19 +38,34 @@ REVIEW_DIR = os.path.join(ROOT, "data/local/review")
 RESULTS = os.path.join(ROOT, "results")
 SEED = 42
 
+# reviewed TEST videos
+VIDEOS = ("NO_H_NO_V", "H_and_V_Mix", "1V_ALL_H", "1H_at_distance")
+
 # ----- human review result -----
 CONFIDENT = {
     "NO_H_NO_V": {270, 285, 300, 360, 375, 405, 420, 435},
     "H_and_V_Mix": {24, 36, 72, 132, 144, 156, 168, 180, 192, 204, 216, 252, 264},
+    "1V_ALL_H": {90},
+    "1H_at_distance": set(),
 }
 UNSURE = {
     "NO_H_NO_V": {0, 15, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195,
                   210, 225, 240, 255, 315, 330, 345, 390},
     "H_and_V_Mix": {0, 12, 60, 84, 96, 108, 120},
+    "1V_ALL_H": {0, 15, 30, 45, 60, 75, 105, 120, 240, 255, 270, 330, 345, 480},
+    "1H_at_distance": {0, 30, 45, 60},
 }
-# In H_and_V_Mix the only TRUE helmets are the yellow hard hats in these frames;
-# keep the topmost helmet box there, delete every other helmet. All vests are
-# true. In NO_H_NO_V (all violators) every helmet/vest is false -> delete all.
+# How to pick the kept positive boxes on a CONFIDENT frame, per video:
+#   drop_all              - every helmet/vest is false (NO_H_NO_V = all violators)
+#   keep_vests_top_helmet - keep all vests; keep only the yellow hard hat
+#                           (topmost helmet) in the frames listed below
+#   keep_all              - helmets are real hard hats, keep all positives
+POLICY = {
+    "NO_H_NO_V": "drop_all",
+    "H_and_V_Mix": "keep_vests_top_helmet",
+    "1V_ALL_H": "keep_all",
+    "1H_at_distance": "keep_all",
+}
 KEEP_TOPMOST_HELMET = {"H_and_V_Mix": {24, 36}}
 
 UNSURE_REASON = {
@@ -63,6 +78,22 @@ UNSURE_REASON = {
     ("H_and_V_Mix", 96): "worker wears a vest not detected -> derived no_vest would be wrong",
     ("H_and_V_Mix", 108): "vest missed + head not visible",
     ("H_and_V_Mix", 120): "second worker's gear ambiguous",
+    ("1V_ALL_H", "default"): "worker bent/partial/distant - labels not verifiable",
+    ("1V_ALL_H", 30): "green hi-vis vest not detected -> derived no_vest would be wrong",
+    ("1V_ALL_H", 45): "green hi-vis vest not detected -> derived no_vest would be wrong",
+    ("1V_ALL_H", 60): "green hi-vis vest not detected -> derived no_vest would be wrong",
+    ("1V_ALL_H", 0): "worker bent over, helmet not verifiable",
+    ("1V_ALL_H", 105): "worker bent over, helmet not verifiable",
+    ("1V_ALL_H", 120): "worker's helmet not verifiable",
+    ("1V_ALL_H", 15): "partial/edge worker, gear not verifiable",
+    ("1V_ALL_H", 75): "partial/edge worker, gear not verifiable",
+    ("1V_ALL_H", 240): "workers too distant/small to verify",
+    ("1V_ALL_H", 255): "workers too distant/small to verify",
+    ("1V_ALL_H", 270): "workers too distant/small to verify",
+    ("1V_ALL_H", 330): "workers too distant/small to verify",
+    ("1V_ALL_H", 345): "workers too distant/small to verify",
+    ("1V_ALL_H", 480): "workers too distant/small to verify",
+    ("1H_at_distance", "default"): "worker small/distant on machine + undetected background workers",
 }
 
 CLASS_COLORS = {0: (0, 200, 0), 1: (255, 80, 80), 2: (0, 0, 255),
@@ -97,17 +128,20 @@ def apply_frame(video, rows, keep_top):
     helmets = [r for r in rows if r["cls"] == HELMET]
     vests = [r for r in rows if r["cls"] == VEST]
 
-    if video == "NO_H_NO_V":
+    policy = POLICY[video]
+    if policy == "drop_all":
         kept_pos = []                                # all violators: drop all
         deleted[HELMET] += len(helmets)
         deleted[VEST] += len(vests)
-    else:                                            # H_and_V_Mix
+    elif policy == "keep_vests_top_helmet":
         kept_pos = list(vests)                       # all vests are true
         if keep_top and helmets:                     # keep only the yellow hat
             kept_pos.append(min(helmets, key=lambda r: r["box"][1]))
             deleted[HELMET] += len(helmets) - 1
         else:
             deleted[HELMET] += len(helmets)
+    else:                                            # keep_all (real hard hats)
+        kept_pos = list(helmets) + list(vests)
 
     for r in persons:
         kept[PERSON] += 1
@@ -134,16 +168,19 @@ def main():
 
     stats = {v: {"kept": [0] * 5, "deleted": [0] * 5,
                  "rederived": [0] * 5, "unsure": [0] * 5}
-             for v in ("NO_H_NO_V", "H_and_V_Mix")}
+             for v in VIDEOS}
     unsure_rows = []
 
-    for video in ("NO_H_NO_V", "H_and_V_Mix"):
+    # Read pristine labels from the backup and write results to LABELS, so this
+    # script is idempotent no matter how often it is re-run.
+    for video in VIDEOS:
         for ip in sorted(glob.glob(os.path.join(FRAMES, video, "*.jpg"))):
             name = os.path.basename(ip)
             n = frame_num(name)
-            lp = os.path.join(LABELS, video, os.path.splitext(name)[0] + ".txt")
+            src_lp = os.path.join(LABELS_ORIG, video, os.path.splitext(name)[0] + ".txt")
+            dst_lp = os.path.join(LABELS, video, os.path.splitext(name)[0] + ".txt")
             im = cv2.imread(ip); h, w = im.shape[:2]
-            rows = load_boxes(lp, w, h)
+            rows = load_boxes(src_lp, w, h)
 
             if n in UNSURE.get(video, set()):
                 for r in rows:
@@ -163,7 +200,8 @@ def main():
                 stats[video]["deleted"][i] += deleted[i]
                 stats[video]["rederived"][i] += rederived[i]
 
-            with open(lp, "w", encoding="utf-8") as fh:
+            os.makedirs(os.path.dirname(dst_lp), exist_ok=True)
+            with open(dst_lp, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(to_yolo_line(d, w, h) for d in final))
 
     # 3. unsure CSV
@@ -179,7 +217,7 @@ def main():
     print("\n" + "=" * 64)
     print("REVIEW RESULT  (boxes per class)")
     print("=" * 64)
-    for v in ("NO_H_NO_V", "H_and_V_Mix"):
+    for v in VIDEOS:
         s = stats[v]
         print(f"\n[{v}]")
         print(f"  {'class':<10} {'kept':>6} {'deleted':>8} {'rederived':>10} {'unsure':>7}")
