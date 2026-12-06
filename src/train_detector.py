@@ -302,6 +302,12 @@ def main():
         fraction = 0.05
         name = name + "_smoke"
 
+    # Schedule knobs derived from epochs, identical for both models:
+    #   close_mosaic = max(1, epochs // 5)   (e.g. 2 for 10 epochs)
+    #   warmup_epochs = 1 for short runs (<= 15 epochs), else Ultralytics' 3
+    close_mosaic = max(1, epochs // 5)
+    warmup_epochs = 1.0 if epochs <= 15 else 3.0
+
     train_kwargs = dict(
         data=data_yaml,
         epochs=epochs,
@@ -317,6 +323,8 @@ def main():
         save_period=args.save_period,
         amp=args.amp,
         cache=(False if args.cache == "none" else args.cache),
+        close_mosaic=close_mosaic,
+        warmup_epochs=warmup_epochs,
         exist_ok=True,
         resume=args.resume,
         plots=True,
