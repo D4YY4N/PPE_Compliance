@@ -1,0 +1,447 @@
+PPE_Compliance tidy baseline  (generated 2026-12-06T17:02Z)
+commit: 9857fad on branch tidy
+python: Python 3.14.6
+
+============================================================
+UNIT TESTS
+============================================================
+----------------------------------------------------------------------
+Ran 29 tests in 0.002s
+
+OK
+
+============================================================
+HELP: src/apply_review.py
+============================================================
+originals already backed up at C:\Users\dayya\Desktop\PPE_Compliance\data/local/labels_original (kept)
+
+================================================================
+REVIEW RESULT  (boxes per class)
+================================================================
+
+[NO_H_NO_V]
+  class        kept  deleted  rederived  unsure
+  person         16        0          0      57
+  helmet          0       16          0      23
+  no_helmet       0        0         16      28
+  vest            0        0          0       3
+  no_vest         0        0         16      51
+  TOTAL          16       16         32     162
+
+[H_and_V_Mix]
+  class        kept  deleted  rederived  unsure
+  person         14        0          0       9
+  helmet          2       21          0      11
+  no_helmet       0        0         12       2
+  vest           13        0          0       4
+  no_vest         0        0          0       4
+  TOTAL          29       21         12      30
+
+[1V_ALL_H]
+  class        kept  deleted  rederived  unsure
+  person          2        0          0      29
+  helmet          2        0          0      12
+  no_helmet       0        0          0      17
+  vest            0        0          0       2
+  no_vest         0        0          2      15
+  TOTAL           4        0          2      75
+
+[1H_at_distance]
+  class        kept  deleted  rederived  unsure
+  person          0        0          0       4
+  helmet          0        0          0       4
+  no_helmet       0        0          0       0
+  vest            0        0          0       0
+  no_vest         0        0          0       4
+[exit 0]
+
+============================================================
+HELP: src/associate.py
+============================================================
+{'person_index': 0, 'person_box': (100, 100, 200, 400), 'helmet': 'helmet', 'vest': 'vest', 'has_helmet': True, 'has_vest': True}
+[exit 0]
+
+============================================================
+HELP: src/benchmark_fps.py
+============================================================
+usage: benchmark_fps.py [-h] --weights WEIGHTS [--work-dir WORK_DIR]
+                        [--data DATA] [--name NAME]
+                        [--arch {None,yolo11m,rtdetr-l}] [--source SOURCE]
+                        [--imgsz IMGSZ] [--device DEVICE]
+                        [--num-images NUM_IMAGES] [--warmup WARMUP]
+
+Benchmark detector FPS.
+
+options:
+  -h, --help            show this help message and exit
+  --weights WEIGHTS
+  --work-dir WORK_DIR   Writeable base folder (default: /kaggle/working on
+                        Kaggle, /content on Colab). Used for --data default
+                        and temp files.
+  --data DATA           Path to data.yaml (default: <work-
+                        dir>/ppe5/data.yaml).
+  --name NAME
+  --arch {None,yolo11m,rtdetr-l}
+  --source SOURCE       Folder of images (else from data.yaml).
+  --imgsz IMGSZ
+  --device DEVICE
+  --num-images NUM_IMAGES
+  --warmup WARMUP
+[exit 0]
+
+============================================================
+HELP: src/build_cvat_zips.py
+============================================================
+usage: build_cvat_zips.py [-h] [--split SPLIT] [--frames FRAMES]
+                          [--labels LABELS] [--test-zip TEST_ZIP]
+                          [--train-zip TRAIN_ZIP]
+
+Build per-split CVAT YOLO 1.1 zips.
+
+options:
+  -h, --help            show this help message and exit
+  --split SPLIT         JSON with 'train' and 'test' lists of video folder
+                        names.
+  --frames FRAMES       Root of per-video frame folders (default
+                        data/local/frames).
+  --labels LABELS       Root of per-video label folders (default
+                        data/local/labels).
+  --test-zip TEST_ZIP
+  --train-zip TRAIN_ZIP
+[exit 0]
+
+============================================================
+HELP: src/build_dataset.py
+============================================================
+usage: build_dataset.py [-h] [--work-dir WORK_DIR] [--out OUT]
+                        [--local-frames LOCAL_FRAMES]
+                        [--helmet-head-threshold HELMET_HEAD_THRESHOLD]
+                        [--vest-person-threshold VEST_PERSON_THRESHOLD]
+                        [--min-person-height MIN_PERSON_HEIGHT]
+                        [--limit LIMIT] [--workers WORKERS]
+                        sh17
+
+Build the 5-class PPE dataset from SH17.
+
+positional arguments:
+  sh17                  SH17 dataset root (folder with images/labels +
+                        *_files.txt).
+
+options:
+  -h, --help            show this help message and exit
+  --work-dir WORK_DIR   Writeable base folder (default: /kaggle/working on
+                        Kaggle, /content on Colab). Used for --out if --out is
+                        not given.
+  --out OUT             Output dataset folder (default: <work-dir>/ppe5).
+  --local-frames LOCAL_FRAMES
+                        Folder of your labelled local frames -> TEST split
+                        (optional).
+  --helmet-head-threshold HELMET_HEAD_THRESHOLD
+  --vest-person-threshold VEST_PERSON_THRESHOLD
+  --min-person-height MIN_PERSON_HEIGHT
+                        Min person-box height (fraction of image height) for
+                        no_vest.
+  --limit LIMIT         Process at most N images per split (quick test).
+  --workers WORKERS     Parallel processes for image resize (0 = all CPU
+                        cores).
+[exit 0]
+
+============================================================
+HELP: src/check_pseudolabels.py
+============================================================
+usage: check_pseudolabels.py [-h] [--work-dir WORK_DIR] [--out OUT] [--n N]
+                             [--focus {derived,compliant}]
+
+Check derived no_helmet/no_vest pseudo-labels.
+
+options:
+  -h, --help            show this help message and exit
+  --work-dir WORK_DIR   Writeable base folder (default: /kaggle/working on
+                        Kaggle, /content on Colab). Used for --out if --out is
+                        not given.
+  --out OUT             Built dataset folder (default: <work-dir>/ppe5).
+  --n N                 How many images to sample (default 50).
+  --focus {derived,compliant}
+                        'derived' = images with a no_ box (default);
+                        'compliant' = images with a real helmet/vest, to catch
+                        no_ boxes wrongly placed on people wearing gear.
+[exit 0]
+
+============================================================
+HELP: src/class_balance.py
+============================================================
+usage: class_balance.py [-h] [--work-dir WORK_DIR] [--data DATA]
+
+Report class balance of the 5-class dataset.
+
+options:
+  -h, --help           show this help message and exit
+  --work-dir WORK_DIR  Writeable base folder (default: /kaggle/working on
+                       Kaggle, /content on Colab). Used for --data if --data
+                       is not given.
+  --data DATA          Path to the 5-class data.yaml (default: <work-
+                       dir>/ppe5/data.yaml).
+[exit 0]
+
+============================================================
+HELP: src/compare.py
+============================================================
+usage: compare.py [-h] [--models MODELS [MODELS ...]]
+
+Compare detectors from eval + benchmark JSONs.
+
+options:
+  -h, --help            show this help message and exit
+  --models MODELS [MODELS ...]
+                        Model names (match the eval_/benchmark_ file
+                        suffixes).
+[exit 0]
+
+============================================================
+HELP: src/evaluate.py
+============================================================
+usage: evaluate.py [-h] --weights WEIGHTS [--work-dir WORK_DIR] [--data DATA]
+                   [--name NAME] [--arch {None,yolo11m,rtdetr-l}]
+                   [--split SPLIT] [--conf CONF] [--iou IOU] [--imgsz IMGSZ]
+                   [--device DEVICE]
+
+Evaluate a trained PPE detector on the test split.
+
+options:
+  -h, --help            show this help message and exit
+  --weights WEIGHTS     Path to trained best.pt.
+  --work-dir WORK_DIR   Writeable base folder (default: /kaggle/working on
+                        Kaggle, /content on Colab). Used for --data default
+                        and temp files.
+  --data DATA           Path to data.yaml (default: <work-
+                        dir>/ppe5/data.yaml).
+  --name NAME           Label for output file (default from weights).
+  --arch {None,yolo11m,rtdetr-l}
+                        Force model family (else inferred from weights name).
+  --split SPLIT
+  --conf CONF           Fixed confidence threshold.
+  --iou IOU             Fixed IoU threshold.
+  --imgsz IMGSZ
+  --device DEVICE
+[exit 0]
+
+============================================================
+HELP: src/extract_frames.py
+============================================================
+usage: extract_frames.py [-h] [--every-seconds EVERY_SECONDS]
+                         [--dup-threshold DUP_THRESHOLD]
+                         [--sh17-images SH17_IMAGES]
+                         [--sh17-threshold SH17_THRESHOLD]
+                         videos_folder output_folder
+
+Sample + dedup frames from videos.
+
+positional arguments:
+  videos_folder         Folder containing input videos.
+  output_folder         Where to write per-video frame folders.
+
+options:
+  -h, --help            show this help message and exit
+  --every-seconds EVERY_SECONDS
+                        Seconds between sampled frames (default 2).
+  --dup-threshold DUP_THRESHOLD
+                        Max hash distance to treat two frames as duplicates
+                        (default 5).
+  --sh17-images SH17_IMAGES
+                        Optional SH17 image folder to check for leakage.
+  --sh17-threshold SH17_THRESHOLD
+                        Max hash distance to flag a frame as matching SH17
+                        (default 5).
+[exit 0]
+
+============================================================
+HELP: src/fix_imbalance.py
+============================================================
+usage: fix_imbalance.py [-h] [--work-dir WORK_DIR] [--data DATA]
+                        [--factor FACTOR] [--out-dir OUT_DIR] [--root ROOT]
+
+Oversample helmet/vest images in TRAIN only.
+
+options:
+  -h, --help           show this help message and exit
+  --work-dir WORK_DIR  Writeable base folder (default: /kaggle/working on
+                       Kaggle, /content on Colab). Used for --data and --out-
+                       dir defaults.
+  --data DATA          Path to the 5-class data.yaml (default: <work-
+                       dir>/ppe5/data.yaml).
+  --factor FACTOR      How many times to repeat each helmet/vest train image
+                       (default 4).
+  --out-dir OUT_DIR    Where to WRITE train_balanced.txt + data_balanced.yaml
+                       (default: <work-dir>; must be writeable, the input may
+                       be read-only).
+  --root ROOT          Dataset location (folder with images/ and labels/).
+                       When given, ANY path inside data.yaml is ignored and
+                       this is used.
+[exit 0]
+
+============================================================
+HELP: src/inspect_sh17.py
+============================================================
+usage: inspect_sh17.py [-h] [--num-samples NUM_SAMPLES] [--names NAMES]
+                       [--names-file NAMES_FILE] [--no-default-names]
+                       dataset_path
+
+Inspect the SH17 PPE dataset.
+
+positional arguments:
+  dataset_path          Path to the SH17 dataset root (folder with
+                        images/labels), or a data.yaml.
+
+options:
+  -h, --help            show this help message and exit
+  --num-samples NUM_SAMPLES
+                        How many annotated sample images to draw (default 20).
+  --names NAMES         Comma-separated class names in id order, e.g.
+                        "person,head,..." (overrides any shipped names).
+  --names-file NAMES_FILE
+                        Text file with one class name per line (id = line
+                        number).
+  --no-default-names    Ignore the bundled data/sh17_names.txt and use
+                        yaml/shipped names or numeric IDs instead.
+[exit 0]
+
+============================================================
+HELP: src/prelabel.py
+============================================================
+usage: prelabel.py [-h] [--frames FRAMES] [--weights WEIGHTS]
+                   [--coco-weights COCO_WEIGHTS] [--labels-out LABELS_OUT]
+                   [--split SPLIT] [--person-conf PERSON_CONF]
+                   [--gear-conf GEAR_CONF] [--nms-iou NMS_IOU]
+                   [--contain-ioa CONTAIN_IOA] [--min-px MIN_PX]
+                   [--pause PAUSE]
+
+Pre-annotate frames with derived negatives.
+
+options:
+  -h, --help            show this help message and exit
+  --frames FRAMES
+  --weights WEIGHTS     Fine-tuned detector (helmet/vest positives).
+  --coco-weights COCO_WEIGHTS
+                        COCO detector for person boxes (auto-downloads).
+  --labels-out LABELS_OUT
+  --split SPLIT
+  --person-conf PERSON_CONF
+  --gear-conf GEAR_CONF
+  --nms-iou NMS_IOU
+  --contain-ioa CONTAIN_IOA
+                        A gear box must have >= this fraction inside a person
+                        box.
+  --min-px MIN_PX       Drop helmet/vest boxes under this many px wide or
+                        high.
+  --pause PAUSE
+[exit 0]
+
+============================================================
+HELP: src/run_pipeline.py
+============================================================
+usage: run_pipeline.py [-h] [--weights WEIGHTS] [--zone ZONE]
+                       [--output OUTPUT] [--csv CSV]
+                       [--person-class PERSON_CLASS] [--conf CONF]
+                       [--device DEVICE] [--ppe-mode {none,compliant,demo}]
+                       [--window-size WINDOW_SIZE]
+                       [--threshold-seconds THRESHOLD_SECONDS]
+                       [--max-frames MAX_FRAMES] [--synthetic-demo]
+                       [video]
+
+PPE compliance pipeline (person-only).
+
+positional arguments:
+  video                 Input video path.
+
+options:
+  -h, --help            show this help message and exit
+  --weights WEIGHTS     YOLO weights path (swap in your trained model later).
+  --zone ZONE           Danger-zone polygon JSON (default: whole frame).
+  --output OUTPUT
+  --csv CSV
+  --person-class PERSON_CLASS
+                        Person class id in the model.
+  --conf CONF           Detection confidence threshold.
+  --device DEVICE       torch device, e.g. 0 or cpu.
+  --ppe-mode {none,compliant,demo}
+                        Placeholder PPE behaviour until the trained model
+                        exists.
+  --window-size WINDOW_SIZE
+  --threshold-seconds THRESHOLD_SECONDS
+  --max-frames MAX_FRAMES
+                        Stop after N frames (debug).
+  --synthetic-demo      Run scripted people without YOLO or an input video.
+[exit 0]
+
+============================================================
+HELP: src/train_detector.py
+============================================================
+usage: train_detector.py [-h] --model {yolo11m,rtdetr-l} [--work-dir WORK_DIR]
+                         [--data DATA] [--root ROOT] [--epochs EPOCHS]
+                         [--batch BATCH] [--imgsz IMGSZ] [--fraction FRACTION]
+                         [--project PROJECT] [--name NAME] [--device DEVICE]
+                         [--seed SEED] [--workers WORKERS]
+                         [--patience PATIENCE] [--save-period SAVE_PERIOD]
+                         [--amp | --no-amp] [--cache {none,ram,disk}]
+                         [--resume] [--smoke]
+
+Fine-tune one PPE detector.
+
+options:
+  -h, --help            show this help message and exit
+  --model {yolo11m,rtdetr-l}
+                        Which detector to train.
+  --work-dir WORK_DIR   Writeable base folder (default: /kaggle/working on
+                        Kaggle, /content on Colab). Used for --data/--project
+                        defaults and for the writeable label-cache view (kept
+                        local, not on Drive).
+  --data DATA           Path to the 5-class data.yaml (default: <work-
+                        dir>/ppe5/data.yaml).
+  --root ROOT           Dataset location (folder with images/ and labels/).
+                        When given, ANY path inside data.yaml is ignored and
+                        this is used; a read-only --root triggers a writeable
+                        cache view.
+  --epochs EPOCHS
+  --batch BATCH         Batch size (set per model; see Kaggle notes).
+  --imgsz IMGSZ
+  --fraction FRACTION   Fraction of the train set to use (1.0 = all).
+  --project PROJECT     Folder for weights + logs (default: <work-
+                        dir>/runs_ppe). Point this at Google Drive so runs
+                        survive a disconnect.
+  --name NAME           Run name (default = model).
+  --device DEVICE       GPU device (default 0).
+  --seed SEED
+  --workers WORKERS     Dataloader workers (default 2; Colab has 2 CPU cores).
+  --patience PATIENCE   Early-stopping patience in epochs (default 10).
+  --save-period SAVE_PERIOD
+                        Save a checkpoint every N epochs (default 1 = every
+                        epoch, so a Drive --project loses nothing on
+[exit 0]
+
+============================================================
+HELP: src/video_info.py
+============================================================
+usage: video_info.py [-h] [--videos VIDEOS] [--out OUT]
+
+List local videos and their properties.
+
+options:
+  -h, --help       show this help message and exit
+  --videos VIDEOS  Folder containing the videos (default data/local/videos).
+  --out OUT        CSV output path (default data/local/video_info.csv).
+[exit 0]
+
+============================================================
+HELP: src/violation.py
+============================================================
+ALERT: [{'frame': 5, 'time_s': 1.0, 'track_id': 1, 'violation_type': 'no_helmet'}]
+[exit 0]
+
+============================================================
+RUN_PIPELINE --synthetic-demo
+============================================================
+No --zone given: danger zone = whole frame.
+Synthetic demo: 120 frames @ 10.0 fps, ppe-mode=demo
+Wrote video: C:\Users\dayya\Desktop\PPE_Compliance\results\pipeline_output.mp4
+Wrote alerts CSV: C:\Users\dayya\Desktop\PPE_Compliance\results\alerts.csv  (total alerts: 1)
+[exit 0]
