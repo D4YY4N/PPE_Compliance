@@ -1,0 +1,17 @@
+{
+  "test": [
+    "NO_H_NO_V",
+    "H_and_V_Mix",
+    "1V_ALL_H",
+    "1H_at_distance"
+  ],
+  "train": [
+    "1V_1H_far",
+    "2V_All_H",
+    "ALL_H_ALL_V",
+    "ALL_H_ALL_V_arfa",
+    "All_H",
+    "selfie_1V_0NH",
+    "single_H_badcrop"
+  ]
+}

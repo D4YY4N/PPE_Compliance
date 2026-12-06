@@ -21,6 +21,11 @@ dist/
 data/*
 !data/.gitkeep
 !data/sh17_names.txt
+# the video train/test split is a tiny text file worth tracking; everything
+# else under data/local (frames, labels, videos, zips, csv) stays ignored
+!data/local/
+data/local/*
+!data/local/split.json
 
 # ---- Results (kept out; folder preserved; videos never tracked) ----
 results/*
