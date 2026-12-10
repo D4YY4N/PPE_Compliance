@@ -44,8 +44,8 @@ AUG = dict(
 )
 
 
-def load_model(key):
-    weights = MODEL_WEIGHTS[key]
+def load_model(key, weights=None):
+    weights = weights or MODEL_WEIGHTS[key]
     if "rtdetr" in key.lower():
         from ultralytics import RTDETR
         return RTDETR(weights)
@@ -346,7 +346,18 @@ def main():
           f"batch={args.batch}, imgsz={args.imgsz})")
     print("=" * 70)
 
-    model = load_model(args.model)
+    # To resume, Ultralytics must be handed the run's own last.pt. Given the
+    # stock pretrained weights it silently restarts from epoch 1 and overwrites
+    # the saved run.
+    last_pt = os.path.join(project, name, "weights", "last.pt")
+    if args.resume and os.path.isfile(last_pt):
+        print(f"  resuming from {last_pt}")
+        model = load_model(args.model, last_pt)
+    else:
+        if args.resume:
+            print(f"  --resume given but no checkpoint at {last_pt}; starting fresh")
+            train_kwargs["resume"] = False
+        model = load_model(args.model)
     results = model.train(**train_kwargs)
 
     save_dir = getattr(results, "save_dir", os.path.join(project, name))
