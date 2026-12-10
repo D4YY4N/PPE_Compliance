@@ -93,6 +93,10 @@ def main():
     ap.add_argument("--arch", default=None, choices=[None, "yolo11m", "rtdetr-l"],
                     help="Force model family (else inferred from weights name).")
     ap.add_argument("--split", default="test")
+    ap.add_argument("--splits", nargs="*", default=None,
+                    help="Evaluate several splits in one run (e.g. --splits sh17_test local_test). "
+                         "Each is scored separately and written to eval_<name>_<split>.json. "
+                         "If omitted, the single --split is used and written to eval_<name>.json.")
     ap.add_argument("--conf", type=float, default=0.25, help="Fixed confidence threshold.")
     ap.add_argument("--iou", type=float, default=0.5, help="Fixed IoU threshold.")
     ap.add_argument("--imgsz", type=int, default=640)
@@ -113,68 +117,97 @@ def main():
     else:
         names = {int(k): v for k, v in raw_names.items()}
 
-    gt_counts, n_test_imgs = count_gt_per_class(data_yaml, args.split, names)
     name = args.name or os.path.splitext(os.path.basename(args.weights))[0]
-
-    print("=" * 70)
-    print(f"EVALUATING {name} on split='{args.split}' "
-          f"(conf={args.conf}, iou={args.iou})")
-    print("=" * 70)
-    print(f"  Test images: {n_test_imgs}")
-    print("  Ground-truth boxes per class in test set:")
-    for cid in sorted(names):
-        print(f"    {cid} {names[cid]:12s}: {gt_counts.get(cid, 0)}")
-    print()
+    # Which split(s) to score. --splits (plural) overrides --split and writes
+    # one JSON per split; otherwise behave exactly as before.
+    multi = bool(args.splits)
+    splits_to_eval = list(args.splits) if multi else [args.split]
 
     model = load_model(args.weights, args.arch)
-    metrics = model.val(data=data_yaml, split=args.split, conf=args.conf,
-                        iou=args.iou, imgsz=args.imgsz, device=args.device,
-                        plots=False, verbose=True)
 
-    box = metrics.box
-    # Per-class precision/recall, aligned to the classes that were evaluated.
-    per_class = {}
-    try:
-        idxs = list(box.ap_class_index)
-        for pos, cid in enumerate(idxs):
-            per_class[names.get(int(cid), str(cid))] = {
-                "precision": float(box.p[pos]),
-                "recall": float(box.r[pos]),
-                "ap50": float(box.ap50[pos]) if hasattr(box, "ap50") else None,
-                "gt_boxes": gt_counts.get(int(cid), 0),
-            }
-    except Exception as exc:
-        print(f"  [warn] could not extract per-class metrics: {exc}")
+    def eval_one(split):
+        """Score one split and return the output dict (also prints it).
 
-    out = {
-        "model": name,
-        "weights": os.path.abspath(args.weights),
-        "split": args.split,
-        "conf": args.conf,
-        "iou": args.iou,
-        "imgsz": args.imgsz,
-        "num_test_images": n_test_imgs,
-        "map50": float(box.map50),
-        "map50_95": float(box.map),
-        "mean_precision": float(box.mp),
-        "mean_recall": float(box.mr),
-        "per_class": per_class,
-        "gt_boxes_per_class": {names.get(cid, str(cid)): gt_counts.get(cid, 0)
-                               for cid in sorted(names)},
-    }
-    out_path = os.path.join(RESULTS_DIR, f"eval_{name}.json")
-    with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, indent=2)
+        Robustness: instead of relying on Ultralytics recognising a custom split
+        key, we write a tiny temp yaml whose 'val:' points at this split's images
+        and call model.val(split='val'). Ground-truth counts are read straight
+        from the real split, so every recall shows its GT box count beside it."""
+        gt_counts, n_imgs = count_gt_per_class(data_yaml, split, names)
+        split_rel = cfg.get(split)
+        if not split_rel:
+            print(f"  [skip] split '{split}' is not defined in data.yaml")
+            return None
 
-    print("\n" + "=" * 70)
-    print("RESULTS")
-    print("=" * 70)
-    print(f"  mAP@0.5     : {out['map50']:.4f}")
-    print(f"  mAP@0.5:0.95: {out['map50_95']:.4f}")
-    for cls, d in per_class.items():
-        print(f"    {cls:12s}  P={d['precision']:.3f}  R={d['recall']:.3f}  "
-              f"(GT={d['gt_boxes']})")
-    print(f"\n  Saved -> {out_path}")
+        cfg2 = dict(cfg)
+        cfg2["val"] = split_rel
+        tmp_yaml = os.path.join(work_dir, f"data_eval_{split}.yaml")
+        os.makedirs(work_dir, exist_ok=True)
+        with open(tmp_yaml, "w", encoding="utf-8") as fh:
+            yaml.safe_dump(cfg2, fh, sort_keys=False, allow_unicode=True)
+
+        print("=" * 70)
+        print(f"EVALUATING {name} on split='{split}' "
+              f"(conf={args.conf}, iou={args.iou})")
+        print("=" * 70)
+        print(f"  Images in split: {n_imgs}")
+        print("  Ground-truth boxes per class:")
+        for cid in sorted(names):
+            print(f"    {cid} {names[cid]:12s}: {gt_counts.get(cid, 0)}")
+        print()
+
+        metrics = model.val(data=tmp_yaml, split="val", conf=args.conf,
+                            iou=args.iou, imgsz=args.imgsz, device=args.device,
+                            plots=False, verbose=True)
+
+        box = metrics.box
+        per_class = {}
+        try:
+            idxs = list(box.ap_class_index)
+            for pos, cid in enumerate(idxs):
+                per_class[names.get(int(cid), str(cid))] = {
+                    "precision": float(box.p[pos]),
+                    "recall": float(box.r[pos]),
+                    "ap50": float(box.ap50[pos]) if hasattr(box, "ap50") else None,
+                    "gt_boxes": gt_counts.get(int(cid), 0),
+                }
+        except Exception as exc:
+            print(f"  [warn] could not extract per-class metrics: {exc}")
+
+        out = {
+            "model": name,
+            "weights": os.path.abspath(args.weights),
+            "split": split,
+            "conf": args.conf,
+            "iou": args.iou,
+            "imgsz": args.imgsz,
+            "num_test_images": n_imgs,
+            "map50": float(box.map50),
+            "map50_95": float(box.map),
+            "mean_precision": float(box.mp),
+            "mean_recall": float(box.mr),
+            "per_class": per_class,
+            "gt_boxes_per_class": {names.get(cid, str(cid)): gt_counts.get(cid, 0)
+                                   for cid in sorted(names)},
+        }
+        # --splits -> eval_<name>_<split>.json ; single --split -> eval_<name>.json
+        suffix = f"_{split}" if multi else ""
+        out_path = os.path.join(RESULTS_DIR, f"eval_{name}{suffix}.json")
+        with open(out_path, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=2)
+
+        print("\n" + "-" * 70)
+        print(f"RESULTS — split='{split}'")
+        print("-" * 70)
+        print(f"  mAP@0.5     : {out['map50']:.4f}")
+        print(f"  mAP@0.5:0.95: {out['map50_95']:.4f}")
+        for cls, d in per_class.items():
+            print(f"    {cls:12s}  P={d['precision']:.3f}  R={d['recall']:.3f}  "
+                  f"(GT={d['gt_boxes']})")
+        print(f"  Saved -> {out_path}")
+        return out
+
+    for s in splits_to_eval:
+        eval_one(s)
 
 
 if __name__ == "__main__":
