@@ -21,9 +21,9 @@ unchanged. No model, no GPU, no SH17. Compatible with Python 3.11-3.13.
 import os
 import sys
 import glob
-import json
 import random
 import shutil
+import hashlib
 import zipfile
 import argparse
 
@@ -198,23 +198,34 @@ def main():
     # ---- image counts per split ----
     img_count = {s: len(list_images(os.path.join(out_dir, "images", s))) for s in SPLITS}
 
-    # ---- leakage check across ALL splits (by image basename) ----
-    stems = {s: set() for s in SPLITS}
-    for stem, s in used.items():
-        stems[s].add(stem)
+    # ---- leakage check across ALL splits, re-read from disk ----
+    # Compares file names AND image contents (md5), so the same photo saved
+    # under two different names is caught as well.
+    names_in, hash_in = {}, {}
+    for s in SPLITS:
+        files = list_images(os.path.join(out_dir, "images", s))
+        names_in[s] = {stem_of(p) for p in files}
+        hash_in[s] = {}
+        for p in files:
+            with open(p, "rb") as fh:
+                hash_in[s].setdefault(hashlib.md5(fh.read()).hexdigest(), stem_of(p))
     print("=" * 70)
-    print("LEAKAGE CHECK  (no image basename may appear in two splits)")
+    print("LEAKAGE CHECK  (file names and image contents, every pair of splits)")
     print("=" * 70)
     leak = False
     for i in range(len(SPLITS)):
         for j in range(i + 1, len(SPLITS)):
             a, b = SPLITS[i], SPLITS[j]
-            inter = stems[a] & stems[b]
-            if inter:
+            same_name = names_in[a] & names_in[b]
+            same_img = set(hash_in[a]) & set(hash_in[b])
+            if same_name or same_img:
                 leak = True
-                print(f"  LEAK {a} ∩ {b}: {len(inter)}  e.g. {sorted(inter)[:3]}")
+                print(f"  LEAK {a} / {b}: {len(same_name)} same name, "
+                      f"{len(same_img)} identical image")
+                for h in sorted(same_img)[:3]:
+                    print(f"       {hash_in[a][h]}  ==  {hash_in[b][h]}")
     if not leak:
-        print("  OK: every image basename is in exactly one split.")
+        print("  OK: no shared file name and no identical image between any two splits.")
     print()
 
     # ---- box counts per class per split ----
