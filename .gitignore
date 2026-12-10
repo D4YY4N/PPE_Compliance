@@ -26,6 +26,7 @@ data/*
 !data/local/
 data/local/*
 !data/local/split.json
+!data/local/exclude_frames.txt
 
 # ---- Results (kept out; folder preserved; videos never tracked) ----
 results/*

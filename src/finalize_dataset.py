@@ -14,6 +14,9 @@ Works FROM an already-built ppe5 folder (no raw SH17 needed). It does four thing
      prints a leakage check across every split and the box count per class per
      split, and (unless --no-zip) writes ppe5_final.zip.
 
+Local frames named in data/local/exclude_frames.txt are left out of both `train`
+and `local_test` (frames that show a worker but have no labels yet).
+
 Images are copied byte-for-byte (already resized upstream); labels are copied
 unchanged. No model, no GPU, no SH17. Compatible with Python 3.11-3.13.
 """
@@ -38,6 +41,8 @@ from inspect_sh17 import default_work_dir  # noqa: E402
 CLASS_ORDER = ["person", "helmet", "no_helmet", "vest", "no_vest"]
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 SPLITS = ["train", "val", "sh17_test", "local_test"]
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXCLUDE_FILE = os.path.join(PROJECT_ROOT, "data", "local", "exclude_frames.txt")
 
 
 # --------------------------------------------------------------------------- #
@@ -73,6 +78,13 @@ def label_for(img_path, labels_root=None):
         if g:
             return g[0]
     return None
+
+
+def read_exclude(path):
+    """Frame names to skip: one per line, '#' starts a comment."""
+    with open(path, encoding="utf-8") as fh:
+        names = [ln.split("#")[0].strip() for ln in fh]
+    return {stem_of(n) if n.lower().endswith(IMG_EXTS) else n for n in names if n}
 
 
 def read_rows(label_path):
@@ -117,6 +129,9 @@ def main():
                     help="Folder of corrected local TRAIN frames (images + .txt), e.g. extracted cvat_train.zip/obj_train_data.")
     ap.add_argument("--local-test", required=True,
                     help="Folder of corrected local TEST frames (images + .txt), e.g. extracted cvat_test.zip/obj_train_data.")
+    ap.add_argument("--exclude", default=EXCLUDE_FILE,
+                    help="Text file of local frame names to leave out of train and "
+                         "local_test (default data/local/exclude_frames.txt).")
     ap.add_argument("--out", default=None,
                     help="Output dataset root (default <work-dir>/ppe5_final).")
     ap.add_argument("--sh17-test-frac", type=float, default=0.10,
@@ -142,6 +157,19 @@ def main():
         if not os.path.isdir(d):
             print(f"ERROR: local folder not found: {d}")
             sys.exit(2)
+
+    # A missing list or a misspelt name must stop the build, otherwise a bad
+    # frame would slip into the dataset unnoticed.
+    if not os.path.isfile(args.exclude):
+        print(f"ERROR: exclude list not found: {args.exclude}")
+        sys.exit(2)
+    exclude = read_exclude(args.exclude)
+    local_imgs = {"train": list_images(args.local_train),
+                  "local_test": list_images(args.local_test)}
+    unknown = exclude - {stem_of(p) for imgs in local_imgs.values() for p in imgs}
+    if unknown:
+        print(f"ERROR: names in the exclude list match no local frame: {sorted(unknown)}")
+        sys.exit(2)
 
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
@@ -177,10 +205,16 @@ def main():
         copy_into("val", p, label_for(p, os.path.join(ppe5, "labels")), out_dir, used, counts, problems)
 
     # 3) corrected local TRAIN -> train ; corrected local TEST -> local_test
-    for p in list_images(args.local_train):
-        copy_into("train", p, label_for(p, args.local_train), out_dir, used, counts, problems)
-    for p in list_images(args.local_test):
-        copy_into("local_test", p, label_for(p, args.local_test), out_dir, used, counts, problems)
+    #    (both without the frames named in the exclude list)
+    for split, folder in (("train", args.local_train), ("local_test", args.local_test)):
+        skipped = [stem_of(p) for p in local_imgs[split] if stem_of(p) in exclude]
+        for p in local_imgs[split]:
+            if stem_of(p) not in exclude:
+                copy_into(split, p, label_for(p, folder), out_dir, used, counts, problems)
+        print(f"  excluded from {split}: {len(skipped)} of {len(local_imgs[split])} local frames")
+        for name in skipped:
+            print(f"      {name}")
+    print()
 
     # ---- data.yaml (self-contained) ----
     yaml_path = os.path.join(out_dir, "data.yaml")

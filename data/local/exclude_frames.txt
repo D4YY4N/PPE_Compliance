@@ -1,0 +1,23 @@
+# Frames finalize_dataset.py leaves out of BOTH train and local_test.
+# Reason: a worker, helmet or vest is clearly visible but the frame has no labels.
+# One frame name per line. Delete a line once that frame has been labelled.
+
+# local_test videos
+H_and_V_Mix_0
+H_and_V_Mix_60
+1V_ALL_H_135
+
+# train videos
+1V_1H_far_0
+2V_All_H_120
+ALL_H_ALL_V_180
+ALL_H_ALL_V_195
+ALL_H_ALL_V_210
+All_H_0
+All_H_15
+All_H_180
+All_H_195
+selfie_1V_0NH_252
+single_H_badcrop_0
+single_H_badcrop_15
+single_H_badcrop_120
