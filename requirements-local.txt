@@ -6,3 +6,4 @@
 -r requirements.txt
 torch==2.15.0
 torchvision==0.29.2
+motmetrics==1.4.0      # tracking scores (src/track_eval.py); laptop only, not needed on Colab

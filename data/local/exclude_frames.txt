@@ -1,23 +1,47 @@
 # Frames finalize_dataset.py leaves out of BOTH train and local_test.
-# Reason: a worker, helmet or vest is clearly visible but the frame has no labels.
-# One frame name per line. Delete a line once that frame has been labelled.
+# One frame name per line; "#" starts a comment. Delete a line once that frame is fixed.
+# Built from data/local/blank_frame_decisions.txt (round 2).
 
-# local_test videos
-H_and_V_Mix_0
-H_and_V_Mix_60
-1V_ALL_H_135
-
-# train videos
-1V_1H_far_0
-2V_All_H_120
-ALL_H_ALL_V_180
-ALL_H_ALL_V_195
+# TINY: people too small to label reliably
+#   local_test videos
+1V_ALL_H_150
+1V_ALL_H_165
+1V_ALL_H_390
+1V_ALL_H_420
+1V_ALL_H_435
+1V_ALL_H_465
+1V_ALL_H_495
+#   train videos
+1V_1H_far_120
+1V_1H_far_135
+1V_1H_far_150
 ALL_H_ALL_V_210
 All_H_0
-All_H_15
-All_H_180
-All_H_195
 selfie_1V_0NH_252
-single_H_badcrop_0
-single_H_badcrop_15
-single_H_badcrop_120
+
+# LABELLED in the decisions, but the round 2 export has no boxes (labels lost?)
+#   local_test videos
+1V_ALL_H_180
+1V_ALL_H_195
+1V_ALL_H_210
+#   train videos
+1V_1H_far_60
+1V_1H_far_75
+1V_1H_far_240
+1V_1H_far_255
+1V_1H_far_270
+
+# EMPTY in the decisions, but a worker is visible: excluded until checked
+#   local_test videos
+1H_at_distance_75
+1H_at_distance_90
+1V_ALL_H_225
+1V_ALL_H_315
+H_and_V_Mix_60
+H_and_V_Mix_228
+H_and_V_Mix_240
+#   train videos
+2V_All_H_75
+ALL_H_ALL_V_165
+All_H_300
+All_H_315
