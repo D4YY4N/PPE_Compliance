@@ -31,17 +31,13 @@ selfie_1V_0NH_252
 1V_1H_far_255
 1V_1H_far_270
 
-# EMPTY in the decisions, but a worker is visible: excluded until checked
-#   local_test videos
-1H_at_distance_75
-1H_at_distance_90
-1V_ALL_H_225
-1V_ALL_H_315
+# EMPTY in the decisions, but the round 2 label file still has a person box.
+# Checked by the user 2026-12-13: no person in this frame, so the box is wrong.
+# Stays excluded until the label file is emptied (labels are not edited here).
 H_and_V_Mix_60
-H_and_V_Mix_228
-H_and_V_Mix_240
-#   train videos
-2V_All_H_75
-ALL_H_ALL_V_165
-All_H_300
-All_H_315
+
+# Checked by the user 2026-12-13: these EMPTY frames truly show no person.
+# They are no longer excluded and train/test as background frames:
+#   1H_at_distance_75, 1H_at_distance_90, 1V_ALL_H_225, 1V_ALL_H_315,
+#   H_and_V_Mix_228, H_and_V_Mix_240, 2V_All_H_75, ALL_H_ALL_V_165,
+#   All_H_300, All_H_315
