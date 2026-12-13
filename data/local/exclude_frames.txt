@@ -31,10 +31,9 @@ selfie_1V_0NH_252
 1V_1H_far_255
 1V_1H_far_270
 
-# EMPTY in the decisions, but the round 2 label file still has a person box.
-# Checked by the user 2026-12-13: no person in this frame, so the box is wrong.
-# Stays excluded until the label file is emptied (labels are not edited here).
-H_and_V_Mix_60
+# H_and_V_Mix_60: marked EMPTY in the decisions, but the partner's label file has a
+# person box on a crouching worker at the right edge. The box is correct, so the
+# frame is included with that label (decided 2026-12-13).
 
 # Checked by the user 2026-12-13: these EMPTY frames truly show no person.
 # They are no longer excluded and train/test as background frames:
