@@ -14,7 +14,6 @@ helmet and a vest, follows workers across frames, and raises **one alert** when 
 lasts more than **3 seconds inside a danger zone**. Faces are blurred, no video leaves the
 laptop, and alerts appear on a local dashboard.
 
-*AIC-304 Computer Vision, Bahria University · Muhammad Dayyan Munir, Ayesha Javed*
 
 **Contents:** [At a glance](#at-a-glance) · [How it works](#how-it-works) ·
 [Quick start](#quick-start-windows-powershell) · [Results](#results) ·
