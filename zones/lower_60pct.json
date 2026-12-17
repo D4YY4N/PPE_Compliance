@@ -1,0 +1,5 @@
+{
+  "name": "Ground level (lower 60% of view)",
+  "note": "Points are fractions of the frame width/height (0..1), so this zone fits any camera resolution.",
+  "polygon": [[0.0, 0.4], [1.0, 0.4], [1.0, 1.0], [0.0, 1.0]]
+}

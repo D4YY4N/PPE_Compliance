@@ -168,7 +168,7 @@ def to_yolo_line(d, w_img, h_img):
 def main():
     ap = argparse.ArgumentParser(description="Pre-annotate frames with derived negatives.")
     ap.add_argument("--frames", default="data/local/frames")
-    ap.add_argument("--weights", default="weights/yolo11m_best.pt",
+    ap.add_argument("--weights", default="weights/yolo11m_final_50ep.pt",
                     help="Fine-tuned detector (helmet/vest positives).")
     ap.add_argument("--coco-weights", default="yolo11m.pt",
                     help="COCO detector for person boxes (auto-downloads).")

@@ -120,7 +120,7 @@ def main():
           f"{args.num_images} images + {args.warmup} warm-up)")
     print("=" * 70)
 
-    # Warm-up (not timed)
+    # Warm-up (not timed): the first runs are slow while memory and kernels are set up
     for p in images[: args.warmup]:
         model.predict(p, imgsz=args.imgsz, device=args.device, verbose=False)
 
@@ -134,6 +134,7 @@ def main():
         post += speed.get("postprocess", 0.0)
         n += 1
 
+    # pure model FPS = network only; end-to-end FPS also counts resizing + NMS
     avg_pre, avg_inf, avg_post = pre / n, inf / n, post / n
     e2e_ms = avg_pre + avg_inf + avg_post
     out = {

@@ -104,6 +104,21 @@ class TestReAlertAfterCompliance(unittest.TestCase):
         alerts = run_sequence(mon, [INSIDE] * len(raw), raw)
         self.assertEqual(len(alerts), 2)
 
+    def test_short_compliance_flicker_does_not_re_alert_with_rearm(self):
+        # rearm 2 s at 5 fps = 10 compliant frames needed; 4 is only a flicker.
+        mon = ViolationMonitor(SQUARE, fps=5, window_size=1, threshold_seconds=1.0,
+                               rearm_seconds=2.0)
+        raw = [True] * 8 + [False] * 4 + [True] * 8
+        alerts = run_sequence(mon, [INSIDE] * len(raw), raw)
+        self.assertEqual(len(alerts), 1)
+
+    def test_long_compliance_re_arms(self):
+        mon = ViolationMonitor(SQUARE, fps=5, window_size=1, threshold_seconds=1.0,
+                               rearm_seconds=2.0)
+        raw = [True] * 8 + [False] * 10 + [True] * 8
+        alerts = run_sequence(mon, [INSIDE] * len(raw), raw)
+        self.assertEqual(len(alerts), 2)
+
 
 class TestZoneJitterNoDoubleAlert(unittest.TestCase):
     def test_leaving_zone_briefly_does_not_re_alert(self):

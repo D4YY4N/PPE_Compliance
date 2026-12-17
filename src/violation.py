@@ -90,6 +90,7 @@ class _TrackTypeState:
         self.window = deque(maxlen=window_size)   # recent raw booleans
         self.streak = 0                           # consecutive active frames
         self.alerted = False                      # latch until compliant again
+        self.compliant_streak = 0                 # consecutive smoothed-compliant frames
 
     def smoothed_noncompliant(self) -> bool:
         if not self.window:
@@ -111,6 +112,7 @@ class ViolationMonitor:
         violation_types: Sequence[str] = DEFAULT_VIOLATION_TYPES,
         window_size: int = 5,
         threshold_seconds: float = 3.0,
+        rearm_seconds: float = 0.0,
     ):
         if fps <= 0:
             raise ValueError("fps must be > 0")
@@ -119,6 +121,9 @@ class ViolationMonitor:
         self.violation_types = tuple(violation_types)
         self.window_size = int(window_size)
         self.threshold_seconds = float(threshold_seconds)
+        # The alert latch clears only after the person has been (smoothed)
+        # compliant for longer than this; 0 = clear on the first compliant frame.
+        self.rearm_seconds = float(rearm_seconds)
         # state[(track_id, vtype)] = _TrackTypeState
         self._state: Dict[Tuple[int, str], _TrackTypeState] = {}
 
@@ -164,8 +169,12 @@ class ViolationMonitor:
                 # Returning to (smoothed) compliance clears the latch so a
                 # genuine future violation can alert again. Leaving the zone
                 # alone does NOT clear it (prevents double alerts on zone jitter).
-                if not noncompliant:
-                    st.alerted = False
+                if noncompliant:
+                    st.compliant_streak = 0
+                else:
+                    st.compliant_streak += 1
+                    if st.compliant_streak / self.fps >= self.rearm_seconds:
+                        st.alerted = False
 
                 duration_s = st.streak / self.fps
                 if active and not st.alerted and duration_s > self.threshold_seconds:

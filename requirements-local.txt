@@ -1,5 +1,11 @@
 # Local (Windows) install: the core deps PLUS pinned CPU torch/torchvision.
-# Install with:  pip install -r requirements-local.txt
+#
+# PowerShell, from the PPE_Compliance folder:
+#   py -m venv .venv                          (first time only)
+#   .\.venv\Scripts\Activate.ps1               (every new PowerShell window)
+#   pip install -r requirements-local.txt     (first time only)
+#   python -m unittest discover -s tests      (check: 31 tests OK)
+#   streamlit run src\dashboard.py            (dashboard, http://localhost:8501)
 #
 # Do NOT use this file on Kaggle — Kaggle provides its own GPU torch and must
 # not be overridden.
@@ -7,3 +13,13 @@
 torch==2.15.0
 torchvision==0.29.2
 motmetrics==1.4.0      # tracking scores (src/track_eval.py); laptop only, not needed on Colab
+
+# Deliverable 2 — CPU deployment (laptop only; tested versions):
+openvino==2026.5.1     # fast CPU inference (src/export_optimized.py, run_pipeline.py, dashboard.py)
+nncf==3.5.0            # INT8 calibration during OpenVINO export
+onnx==1.23.2           # model export
+onnxruntime==1.32.0
+onnxslim==0.1.100
+streamlit==1.68.0      # local dashboard (src/dashboard.py)
+pandas==3.1.2
+psutil==7.2.2          # peak-memory measurement

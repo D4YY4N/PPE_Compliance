@@ -155,6 +155,9 @@ def main():
             print(f"    {cid} {names[cid]:12s}: {gt_counts.get(cid, 0)}")
         print()
 
+        # Ultralytics' validator: matches predictions to labels at IoU 0.5 (mAP50) and
+        # 0.5..0.95 (mAP50-95). Per-class precision/recall are read at the confidence
+        # where the mean F1 over classes is highest (boxes below --conf are dropped first).
         metrics = model.val(data=tmp_yaml, split="val", conf=args.conf,
                             iou=args.iou, imgsz=args.imgsz, device=args.device,
                             plots=False, verbose=True)

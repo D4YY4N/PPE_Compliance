@@ -72,7 +72,11 @@ def iou_distance(gt_boxes, hyp_boxes, min_iou):
 
 def weights_info(path):
     """File name, md5 and the training run recorded inside an Ultralytics .pt."""
-    info = {"path": os.path.abspath(path), "file": os.path.basename(path)}
+    info = {"path": os.path.abspath(path), "file": os.path.basename(path.rstrip("/\\"))}
+    if os.path.isdir(path):                       # exported model folder (e.g. OpenVINO)
+        info["format"] = "exported folder"
+        info["recorded_run"] = "exported model folder (no training record inside)"
+        return info
     h = hashlib.md5()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -103,7 +107,7 @@ def load_model(weights):
 
 def main():
     ap = argparse.ArgumentParser(description="Score ByteTrack person tracking with MOT metrics.")
-    ap.add_argument("--weights", default=os.path.join(PROJECT_ROOT, "weights", "yolo11m_best.pt"))
+    ap.add_argument("--weights", default=os.path.join(PROJECT_ROOT, "weights", "yolo11m_final_50ep.pt"))
     ap.add_argument("--video", default=os.path.join(LOCAL, "Videos", "H_and_V_Mix.mp4"))
     ap.add_argument("--gt", default=os.path.join(LOCAL, "track", "job2_video", "gt", "gt.txt"))
     ap.add_argument("--gt-base", type=int, default=1,
@@ -125,7 +129,7 @@ def main():
     import motmetrics as mm
 
     for p in (args.weights, args.video, args.gt):
-        if not os.path.isfile(p):
+        if not (os.path.isfile(p) or (p == args.weights and os.path.isdir(p))):
             print(f"ERROR: file not found: {p}")
             sys.exit(2)
 
@@ -155,7 +159,7 @@ def main():
           f"imgsz {args.imgsz}, match IoU {args.match_iou}")
 
     # ---- run detector + ByteTrack, one frame at a time ----
-    hyp = {}
+    hyp = {}                                  # frame number -> [(track_id, x, y, w, h), ...]
     t0 = time.time()
     n = 0
     for n, res in enumerate(model.track(source=args.video, stream=True, persist=True,
@@ -173,6 +177,10 @@ def main():
     print(f"  tracked {decoded} frames in {time.time() - t0:.0f}s")
 
     # ---- score frames first..last of the ground truth ----
+    # For every frame: which ground-truth worker matches which tracked box (IoU >= match-iou).
+    # From these matches py-motmetrics counts misses, false positives and ID switches:
+    #   MOTA = 1 - (misses + false positives + ID switches) / ground-truth boxes
+    #   IDF1 = how often a worker keeps the SAME track ID over the whole clip
     acc = mm.MOTAccumulator(auto_id=False)
     scored = list(range(first, last + 1))
     for f in scored:

@@ -1,0 +1,13 @@
+[theme]
+base = "dark"
+primaryColor = "#e8710a"            # safety orange (buttons, sliders)
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#242424"
+textColor = "#ececec"
+
+[server]
+address = "localhost"               # dashboard reachable only from this computer
+headless = false
+
+[browser]
+gatherUsageStats = false
